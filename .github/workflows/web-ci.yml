@@ -1,23 +1,10 @@
 name: web-ci
 
-# Laravel app checks. Run from apps/web.
-# Production main deploys for web remain script-based (see apps/web/docs/deployment.md).
-
 on:
   pull_request:
-    paths:
-      - "apps/web/**"
-      - ".github/workflows/web-ci.yml"
   push:
     branches-ignore:
       - main
-    paths:
-      - "apps/web/**"
-      - ".github/workflows/web-ci.yml"
-
-defaults:
-  run:
-    working-directory: apps/web
 
 jobs:
   test:
@@ -41,7 +28,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ steps.composer-cache.outputs.dir }}
-          key: ${{ runner.os }}-composer-${{ hashFiles('apps/web/composer.lock') }}
+          key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
           restore-keys: |
             ${{ runner.os }}-composer-
 
@@ -53,14 +40,14 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - name: Install npm dependencies and build assets
         run: |
           npm ci --ignore-scripts
           npm run build
 
-      - name: Pint (dirty check)
+      - name: Pint
         run: vendor/bin/pint --test
 
       - name: Tests

@@ -1,90 +1,121 @@
-# Finba.se
+# Finba.se (Laravel / Filament)
 
-Finba’s Laravel web app lives in this monorepo alongside the legacy Geo service. The active Geo API is maintained independently.
+Finba.se is a standalone personal finance application built with Laravel and Filament.
 
-## Layout
+A flexible personal finance platform for people who outgrew rigid finance apps.
 
-```text
-finba.se/
-├── .github/workflows/     # CI/CD (path-filtered per app)
-├── apps/
-│   ├── web/               # Laravel + Filament app → app.finba.se
-│   └── geo/               # Legacy Go Geo service
-├── LICENSE
-└── README.md              # this file
-```
+## Status
 
-| App | Path | Stack | Production host |
-|-----|------|-------|-----------------|
-| Web | [`apps/web`](apps/web) | PHP 8.4, Laravel, Filament | https://app.finba.se |
-| Geo | [`agharium/geo-api`](https://github.com/agharium/geo-api) | Go, SQLite | https://api.agharium.dev/geo |
+**Beta** — version `0.1.0-beta` is live at [app.finba.se](https://app.finba.se).
 
-Each app is independent: its own dependencies, Dockerfile, tests, and docs. Work **inside** the app directory (or use scripts that resolve their own app root).
+Current development focuses on stability, UX refinement, performance, and community feedback.
 
-## Documentation
+## Why Finba.se?
 
-- [Project changelog](https://app.finba.se/changelog) — public product and platform history
-- [Web app docs](apps/web/README.md) · [Finba Geo client configuration](apps/web/docs/geo.md)
+Many finance apps feel limiting: too rigid, weak organization, or no concept of people. Finba.se is built to track categories and subcategories, who owes whom, purchases linked to people, shared household finances, recurring and installment transactions, and workflows that adapt to the user.
 
-## Quick start
+The first version of this idea was built in Xamarin in 2019 and used for years before the current rebuild.
 
-### Web (`apps/web`)
+## Stack
+
+- PHP 8.4, Laravel 13, Filament 5
+- PostgreSQL (Supabase)
+- Private file storage: local disk in development; S3-compatible Supabase Storage in production
+- Production hosting: Google Cloud Run + FrankenPHP, Resend email, Cloudflare DNS
+- Web-first installable PWA (native packaging remains a future option)
+
+## Local setup
+
+Requirements: PHP 8.4+, Composer, Node.js, and PostgreSQL (or SQLite for quick local experiments).
+
+From the repository root:
 
 ```bash
-cd apps/web
 composer install
 cp .env.example .env
 php artisan key:generate
+
+# Configure database and other values in .env, then:
 php artisan migrate
+
 npm install
 npm run build
+# or npm run dev during frontend work
+
 composer dev
+# or: php artisan serve
 ```
 
-Tests: `php artisan test --compact`  
-Docs: [`apps/web/README.md`](apps/web/README.md), [`apps/web/docs/`](apps/web/docs/)
+Useful environment notes:
 
-Set the server-side Geo key for local location features. See the [Geo client configuration](apps/web/docs/geo.md).
+- `FINBA_STORAGE_DISK=local` for development
+- Location features use the independent [Geo API](https://github.com/agharium/geo-api) at `https://api.agharium.dev/geo`. Configure the server-side key as described in [Geo configuration](docs/geo.md).
+- Google OAuth and Resend are optional locally
+- See `.env.example` for production reminders
 
-### Legacy Geo (`apps/geo`)
+## Testing
 
 ```bash
-cd apps/geo
-go mod tidy
-go test ./...
-# optional: make update && go run ./cmd/api
+php artisan test --compact
 ```
 
-Docs: [`apps/geo/README.md`](apps/geo/README.md), [`apps/geo/docs/cloudrun.md`](apps/geo/docs/cloudrun.md)
+Operational checks and the post-deploy smoke checklist live in [docs/testing.md](docs/testing.md).
 
-## CI / CD
+## Documentation
 
-Workflows live at the repository root and use path filters:
+| Document | Description |
+| --- | --- |
+| [docs/architecture.md](docs/architecture.md) | Domain model and system decisions |
+| [docs/changelog.md](docs/changelog.md) | Canonical changelog source, featured entries, visibility |
+| [docs/deployment.md](docs/deployment.md) | Cloud Run deployment and operations |
+| [docs/storage.md](docs/storage.md) | Private file storage configuration |
+| [docs/pwa.md](docs/pwa.md) | PWA assets, caching, and hosting |
+| [docs/testing.md](docs/testing.md) | Automated tests and beta smoke checklist |
+| [docs/geo.md](docs/geo.md) | Laravel client for the Geo API |
 
-| Workflow | Paths | Purpose |
-|----------|-------|---------|
-| [`web-ci.yml`](.github/workflows/web-ci.yml) | `apps/web/**` | Composer / Pint / Pest (PR and non-main pushes) |
-| [`geo-ci.yml`](.github/workflows/geo-ci.yml) | `apps/geo/**` | `gofmt` / `vet` / `go test` |
-| [`geo-deploy.yml`](.github/workflows/geo-deploy.yml) | `apps/geo/**` on `main` | OIDC → Artifact Registry → Cloud Run + smoke |
+Project changelog: [https://app.finba.se/changelog](https://app.finba.se/changelog) (`route('changelog')`). Entries live in `resources/data/changelog.php`.
 
+## Roadmap
 
-Web production deploy remains script-driven from `apps/web` (see [`apps/web/docs/deployment.md`](apps/web/docs/deployment.md)). The Geo workflows in this repository still target the legacy service. The independent Geo API is deployed separately.
+**Completed highlights**
 
-## Docker
+- Core financial organization: categories, people, transactions, monthly dashboard, accounts receivable, and installment purchases
+- Personal features: tithes and first fruits, onboarding, and locale/location preferences
+- Product foundations: responsive UI, installable PWA, public changelog, in-app feedback, About page, and email/Google login
+- First public beta in production
 
-Build contexts are **per app** (never the monorepo root):
+**In progress**
 
-```bash
-# Web
-cd apps/web && docker build -t finba-web:local .
+- Beta stabilization based on user feedback
+- Loans and debts, and recurring transactions
 
-# Legacy Geo (requires data/geo.db — see apps/geo README)
-cd apps/geo && docker build -t finba-geo:local .
-```
+**Planned next**
 
-## Relationship
+- Transfers, budgeting, commitments and notifications, and a public landing page
+- Shared finances for organizing money with other people
 
-- **Geo** is the sole geographic source of truth (countries, regions, cities, timezones).
-- **Web** calls Geo over HTTP (`App\Support\Geo`); it does not own the catalog schema.
+The detailed roadmap is also available inside the Finba.se application.
 
-Do not change `/v1/*` Geo response contracts without coordinating the Laravel client.
+## Principles
+
+- Flexibility over rigid workflows
+- Simple UX with powerful organization
+- Productive, pragmatic engineering
+- Build in public
+- Open source by default
+
+## Why PHP?
+
+Because shipping a maintainable product matters more than chasing hype. The stack prioritizes delivery speed, maintainability, and developer experience.
+
+## License
+
+Licensed under the GNU AGPL v3.
+
+You may use, modify, and self-host Finba.se. If you modify it and offer it as a networked service, your changes must remain open as well.
+
+## Author
+
+Created by **José Paulo Oliveira Filho**.
+
+Build-in-public updates: [LinkedIn](https://www.linkedin.com/in/jose-paulo-oliveira-filho/)

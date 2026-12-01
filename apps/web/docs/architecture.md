@@ -26,7 +26,7 @@ Related operational docs: [deployment.md](deployment.md), [storage.md](storage.m
 
 ## External Geo catalog
 
-The Go Geo service (`apps/geo`) is the **sole geographic source of truth**. Laravel consumes it via `App\Support\Geo` (`Geo` facade).
+The independent [Geo API](https://github.com/agharium/geo-api) is the **sole geographic source of truth**. Laravel consumes it via `App\Support\Geo` (`Geo` facade).
 
 - Domain tables store only `geo_city_id` as an external integer (users, transactions, people)
 - There is no local `cities` table, geographic FK, or Sushi country/region catalog

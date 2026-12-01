@@ -2,7 +2,7 @@
 
 Read-only geographical catalog service for Finba. Imports the dr5hn cities CSV into a compact SQLite database and exposes countries, regions, and cities over a small REST API.
 
-In the monorepo this package lives at **`apps/geo`**. See the [repository root README](../../README.md).
+This package is the legacy Geo service. Finba uses the independent [Geo API](https://github.com/agharium/geo-api) by default. See the [repository root README](../../README.md).
 
 ## Layout
 
@@ -46,7 +46,7 @@ Build metadata lives in `internal/buildinfo` and is injected with `-ldflags` (`V
 # Fetch dependencies
 make tidy
 
-# Local env (gitignored). Uses the same GEO_INTERNAL_API_KEY placeholder as apps/web/.env.example
+# Local env (gitignored). Set a private local key if needed
 cp .env.example .env
 
 # Import a cities CSV (place your download at ./data/cities.csv) — or use an existing data/geo.db
@@ -81,7 +81,7 @@ go run ./cmd/inspect --database ./data/geo.db
 go run ./cmd/api
 ```
 
-Keep `GEO_INTERNAL_API_KEY` in sync with `apps/web/.env` so Finba Laravel authenticates as the **internal** client.
+If you explicitly point Laravel at this legacy instance, use the key configured for it.
 
 ## Make targets
 

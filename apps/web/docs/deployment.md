@@ -148,8 +148,8 @@ MAIL_FROM_NAME=Finba.se
 FINBA_FEEDBACK_RATE_LIMIT=8
 FINBA_FEEDBACK_MAX_ATTACHMENT_KB=2048
 
-# Geo API (apps/geo) — sole geographic source of truth
-GEO_BASE_URL=https://geo.internal.example
+# Independent Geo API
+GEO_BASE_URL=https://api.agharium.dev/geo
 GEO_CACHE=true
 GEO_CACHE_COUNTRIES_TTL=86400
 GEO_CACHE_COUNTRY_TTL=86400
@@ -158,7 +158,7 @@ GEO_CACHE_REGION_TTL=86400
 GEO_CACHE_CITY_TTL=86400
 ```
 
-Store `GEO_INTERNAL_API_KEY` in Secret Manager (server-side only). See [geo.md](geo.md).
+Inject the key issued for the independent Geo API as `GEO_INTERNAL_API_KEY` from Secret Manager into the Laravel runtime. See [geo.md](geo.md).
 
 `scripts/deploy-cloud-run.sh` updates `APP_BUILD`, `GIT_SHA`, and `APP_VERSION` on each deploy.
 

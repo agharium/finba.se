@@ -30,6 +30,8 @@
         <env name="DB_CONNECTION" value="sqlite"/>
         <env name="DB_DATABASE" value=":memory:"/>
         <env name="DB_URL" value=""/>
+        <env name="GEO_BASE_URL" value="https://geo.test" force="true"/>
+        <env name="GEO_INTERNAL_API_KEY" value="" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="MAIL_FROM_ADDRESS" value="no-reply@finba.se"/>
         <env name="MAIL_FROM_NAME" value="Finba.se"/>

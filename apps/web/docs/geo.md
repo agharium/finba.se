@@ -1,6 +1,6 @@
 # Geo service client
 
-Laravel client for the Finba Geo Go API (`apps/geo`).
+Laravel client for the independent [Geo API](https://github.com/agharium/geo-api). The production base is `https://api.agharium.dev/geo`, with REST endpoints under `/geo/v1/` and a health endpoint at `/geo/health`.
 
 Namespace: `App\Support\Geo`
 
@@ -10,72 +10,39 @@ Business code uses `Geo` / `GeoContract` — never `Http` directly. Finba does n
 
 ## Configuration
 
+For local development against the remote API, set these variables in the Laravel environment:
+
 ```env
-GEO_BASE_URL=http://127.0.0.1:8080
-GEO_INTERNAL_API_KEY=finba-local-dev-internal-key
-GEO_TIMEOUT=5
-GEO_CONNECT_TIMEOUT=2
-GEO_RETRY_ATTEMPTS=2
-GEO_RETRY_DELAY=100
-GEO_CACHE=true
-GEO_CACHE_COUNTRIES_TTL=86400
-GEO_CACHE_COUNTRY_TTL=86400
-GEO_CACHE_REGIONS_TTL=86400
-GEO_CACHE_REGION_TTL=86400
-GEO_CACHE_CITY_TTL=86400
+GEO_BASE_URL=https://api.agharium.dev/geo
+GEO_INTERNAL_API_KEY=
 ```
 
-`GEO_INTERNAL_API_KEY` is server-side only. It must never appear in browser responses, Livewire payloads, or public config.
+Set `GEO_INTERNAL_API_KEY` to a key issued for development by the Geo API operator. The example leaves the value blank. Laravel sends the configured key as the `X-API-Key` header. An empty value omits the header and is useful only if the selected server permits anonymous requests.
 
-All HTTP calls go through `App\Support\Geo\GeoClient`, which reads `GEO_BASE_URL` and sends `X-API-Key: {GEO_INTERNAL_API_KEY}` when the key is configured (internal rate-limit tier on the Go API). Do not call `Http` against the Geo host from controllers or other services.
+For production, use the same `GEO_BASE_URL` and inject a production key into `GEO_INTERNAL_API_KEY` from the Laravel runtime secret store. Keep the key out of public config, Vite variables, browser responses, Livewire state, and logs. Use the final HTTPS URL because GeoClient does not follow redirects.
 
-### Finba is an internal Geo client
+To target a private development instance, override `GEO_BASE_URL` with its actual root, such as `http://127.0.0.1:8080`, and use the key accepted by that instance. Include any deployment prefix and omit `/v1`: GeoClient appends endpoint paths itself. Automated tests configure a fake host and key and exercise the production URL shape through HTTP fakes.
 
-Normal Finba configuration (local **and** production) sets `GEO_INTERNAL_API_KEY` and sends it on every Geo request. Do not run Finba anonymously against Geo in day-to-day development.
+The optional HTTP defaults are `GEO_TIMEOUT=5` and `GEO_CONNECT_TIMEOUT=2` (seconds), `GEO_RETRY_ATTEMPTS=2` (total attempts), and `GEO_RETRY_DELAY=100` (milliseconds). Connection failures and HTTP 5xx responses are eligible for retry. Cache defaults are in `config/geo.php`.
 
-| Setup | Result |
-|-------|--------|
-| Same non-empty key in `apps/web` and `apps/geo` | **Normal** — Finba → internal tier |
-| Empty key on both | Public tier — OK for anonymous consumers / probes; **not** normal Finba |
-| Key only on Laravel (or mismatched) | **HTTP 401** — Filament shows catalog unavailable |
+### Troubleshooting
 
-Local setup:
+- After changing local configuration, run `php artisan config:clear`. Rebuild production config caches and restart long-lived Laravel processes through the normal deployment procedure.
+- Check `https://api.agharium.dev/geo/health` for reachability. A healthy service does not verify the Laravel key or the catalog contract.
+- Run the following from `apps/web` to exercise an uncached catalog request with the configured Laravel key:
 
-```bash
-# apps/geo
-cp .env.example .env   # includes GEO_INTERNAL_API_KEY=finba-local-dev-internal-key
-# edit if you want a private local value, then copy the SAME value into apps/web/.env
+  ```bash
+  php artisan tinker --execute="dump(App\Support\Geo\Facades\Geo::searchCountries('bra')->pluck('code'));"
+  ```
 
-cd apps/geo
-go run ./cmd/api       # loads ./.env automatically
-
-# apps/web
-# GEO_BASE_URL=http://127.0.0.1:8080
-# GEO_INTERNAL_API_KEY=<same as apps/geo/.env>
-php artisan config:clear
-php artisan serve
-```
-
-The Go API never silently downgrades an invalid key to public. Browser/`curl` without a header can succeed on the public tier while Laravel fails if keys are missing or mismatched.
-
-After changing env vars:
-
-```bash
-php artisan config:clear
-```
-
-Quick check from `apps/web`:
-
-```bash
-php artisan tinker --execute="dump(App\Support\Geo\Facades\Geo::searchCountries('bra')->pluck('code'));"
-```
+- On HTTP 401, verify the runtime secret is present, current, and issued for the selected API. On HTTP 404, verify the base includes the deployment prefix, then check whether the requested catalog ID exists. On HTTP 429, respect the service's `Retry-After` and check the key's quota. On HTTP 3xx, configure the final URL directly.
 
 ## Meaning of `geo_city_id`
 
 On `users`, `transactions`, and `people`:
 
 - `geo_city_id` is an **unsigned bigint** storing the **external Geo API city integer ID**
-- There is **no database foreign key** (authoritative rows live in `apps/geo`)
+- There is **no database foreign key** (authoritative rows live in the independent Geo catalog)
 - Never store a local UUID in `geo_city_id`
 
 Display:
@@ -117,7 +84,7 @@ GET /v1/regions/{id}/cities/search?q={query}
 GET /v1/cities?ids=1001,1002,1003
 ```
 
-Do not implement these in the Laravel app; they belong in `apps/geo`.
+Do not implement these in the Laravel app; they belong in the independent Geo API.
 
 ## Caching
 
@@ -131,7 +98,7 @@ Stable lookups use versioned keys (`geo:v2:...`) storing **JSON-safe arrays** (D
 | region | `geo:v2:region:{id}` |
 | city | `geo:v2:city:{id}` |
 
-Implementation uses `Cache::flexible()` (fresh TTL + 2× stale window) when the cache driver supports it.
+Implementation uses `Cache::flexible()` (a stale cutoff at twice the fresh TTL) when the cache driver supports it.
 
 Search endpoints are never persisted to cache.
 

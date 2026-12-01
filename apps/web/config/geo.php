@@ -7,12 +7,12 @@ return [
     | Geo Service Base URL
     |--------------------------------------------------------------------------
     |
-    | Root URL of the Go Geo API (without trailing slash). Requests are made
-    | against /v1/... paths under this host.
+    | Root URL of the Geo API, including any path prefix. Requests append
+    | /v1/... to this URL.
     |
     */
 
-    'base_url' => rtrim(env('GEO_BASE_URL', 'http://127.0.0.1:8080'), '/'),
+    'base_url' => rtrim(env('GEO_BASE_URL', 'https://api.agharium.dev/geo'), '/'),
 
     /*
     |--------------------------------------------------------------------------

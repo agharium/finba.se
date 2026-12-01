@@ -2,12 +2,12 @@
 
 namespace App\Support\Geo\Support;
 
-use App\Support\Geo\Exceptions\GeoAuthenticationException;
-use App\Support\Geo\Exceptions\GeoException;
-use App\Support\Geo\Facades\Geo;
 use App\Support\Geo\DTO\City;
 use App\Support\Geo\DTO\Country;
 use App\Support\Geo\DTO\Region;
+use App\Support\Geo\Exceptions\GeoAuthenticationException;
+use App\Support\Geo\Exceptions\GeoException;
+use App\Support\Geo\Facades\Geo;
 use Filament\Forms\Components\Component;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Utilities\Get;
@@ -207,7 +207,7 @@ class GeoFields
         } catch (GeoAuthenticationException $exception) {
             self::logCatalogFailure('country.helper', $exception);
 
-            return 'Catálogo geográfico indisponível: credenciais Geo inválidas. Confirme que GEO_INTERNAL_API_KEY é o mesmo em apps/web e apps/geo.';
+            return 'Catálogo geográfico indisponível por falha de autenticação. Entre em contato com o suporte.';
         } catch (GeoException|Throwable $exception) {
             self::logCatalogFailure('country.helper', $exception);
 
@@ -217,12 +217,11 @@ class GeoFields
 
     private static function logCatalogFailure(string $context, Throwable $exception): void
     {
-        report($exception);
-
         logger()->warning('Geo catalog unavailable in Filament field', [
             'context' => $context,
             'exception' => $exception::class,
-            'message' => $exception->getMessage(),
+            'status' => $exception instanceof GeoException ? $exception->status : null,
+            'endpoint' => $exception instanceof GeoException ? $exception->endpoint : null,
         ]);
     }
 }

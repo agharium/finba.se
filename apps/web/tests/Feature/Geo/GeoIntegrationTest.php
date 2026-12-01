@@ -5,15 +5,19 @@ use App\Support\Geo\DTO\City;
 use App\Support\Geo\DTO\CityDetail;
 use App\Support\Geo\DTO\Country;
 use App\Support\Geo\Exceptions\GeoAuthenticationException;
+use App\Support\Geo\Exceptions\GeoException;
 use App\Support\Geo\Exceptions\GeoNotFoundException;
 use App\Support\Geo\Exceptions\GeoRateLimitException;
 use App\Support\Geo\Exceptions\GeoResponseException;
 use App\Support\Geo\Facades\Geo;
+use App\Support\Geo\GeoClient;
 use App\Support\Geo\GeoManager;
 use App\Support\Geo\Support\GeoFields;
 use Filament\Schemas\Components\Utilities\Set;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 beforeEach(function (): void {
     prepareGeoTestEnvironment();
@@ -39,19 +43,51 @@ it('sends the internal API key as X-API-Key on every request', function () {
         && str_ends_with($request->url(), '/v1/countries'));
 });
 
-it('sends X-API-Key when an internal key is configured', function () {
-    config()->set('geo.internal_api_key', 'finba-local-dev-internal-key');
-    app()->forgetInstance(\App\Support\Geo\GeoClient::class);
-    app()->forgetInstance(GeoContract::class);
+it('preserves the Geo URL prefix and sends the key across all catalog endpoints', function (string $baseUrl) {
+    config()->set('geo.base_url', $baseUrl);
+    $canonicalBaseUrl = rtrim($baseUrl, '/');
+    fakeGeoContractApi($canonicalBaseUrl);
 
-    Http::fake([
-        'geo.test/v1/countries/search*' => Http::response([geoFixture('country_br')]),
+    expect(Geo::countries()->first()->code)->toBe('BR')
+        ->and(Geo::country('br')->id)->toBe(31)
+        ->and(Geo::searchCountries('bra', 5)->first()->code)->toBe('BR')
+        ->and(Geo::regions('br')->first()->id)->toBe(2021)
+        ->and(Geo::region(2021)->countryId)->toBe(31)
+        ->and(Geo::searchRegions('rio')->first()->id)->toBe(2021)
+        ->and(Geo::cities(2021)->first()->id)->toBe(1001)
+        ->and(Geo::city(1001)->timezone)->toBe('America/Sao_Paulo')
+        ->and(Geo::searchCities('tram', 10)->first()->id)->toBe(1001);
+
+    $requests = Http::recorded()->pluck(0);
+    expect($requests->map(fn (Request $request): string => $request->url())->all())->toBe([
+        $canonicalBaseUrl.'/v1/countries',
+        $canonicalBaseUrl.'/v1/countries/BR',
+        $canonicalBaseUrl.'/v1/countries/search?q=bra&limit=5',
+        $canonicalBaseUrl.'/v1/countries/BR/regions',
+        $canonicalBaseUrl.'/v1/regions/2021',
+        $canonicalBaseUrl.'/v1/regions/search?q=rio',
+        $canonicalBaseUrl.'/v1/regions/2021/cities',
+        $canonicalBaseUrl.'/v1/cities/1001',
+        $canonicalBaseUrl.'/v1/cities/search?q=tram&limit=10',
     ]);
 
-    expect(Geo::searchCountries('bra')->first())->toBeInstanceOf(Country::class);
+    foreach ($requests as $request) {
+        expect($request->hasHeader('X-API-Key', 'test-geo-key'))->toBeTrue()
+            ->and($request->hasHeader('Accept', 'application/json'))->toBeTrue();
+    }
+})->with([
+    'production' => 'https://api.agharium.dev/geo',
+    'production with trailing slash' => 'https://api.agharium.dev/geo/',
+    'local override' => 'http://127.0.0.1:8080/',
+]);
 
-    Http::assertSent(fn ($request): bool => $request->hasHeader('X-API-Key', 'finba-local-dev-internal-key')
-        && str_contains($request->url(), '/v1/countries/search'));
+it('rejects Geo redirects instead of forwarding the API key', function () {
+    Http::fake([
+        'geo.test/v1/countries' => Http::response('', 302, ['Location' => 'https://other.test/catalog']),
+    ]);
+
+    expect(fn () => Geo::countries())->toThrow(GeoException::class, 'Geo service request failed with HTTP 302.');
+    Http::assertSentCount(1);
 });
 
 it('hydrates DTOs from real Go camelCase contract fixtures', function () {
@@ -123,16 +159,16 @@ it('maps 404 to GeoNotFoundException', function () {
 it('maps 401 to GeoAuthenticationException', function () {
     Http::fake([
         'geo.test/v1/countries' => Http::response([
-            'error' => ['code' => 'invalid_api_key', 'message' => 'Invalid API credentials.'],
+            'error' => ['code' => 'invalid_api_key', 'message' => 'Untrusted response echoing test-geo-key.'],
         ], 401),
     ]);
 
-    expect(fn () => Geo::countries())->toThrow(GeoAuthenticationException::class);
+    expect(fn () => Geo::countries())->toThrow(GeoAuthenticationException::class, 'Geo service request failed with HTTP 401.');
 });
 
 it('omits X-API-Key when the internal key is empty so local public tier works', function () {
     config()->set('geo.internal_api_key', null);
-    app()->forgetInstance(\App\Support\Geo\GeoClient::class);
+    app()->forgetInstance(GeoClient::class);
     app()->forgetInstance(GeoContract::class);
 
     Http::fake([
@@ -146,19 +182,28 @@ it('omits X-API-Key when the internal key is empty so local public tier works', 
         && str_contains($request->url(), 'q=bra'));
 });
 
-it('explains invalid geo credentials in the country field helper', function () {
+it('reports Geo authentication failures without exposing upstream messages', function () {
+    Log::spy();
+
     Http::fake([
         'geo.test/v1/countries' => Http::response([
-            'error' => ['code' => 'invalid_api_key', 'message' => 'Invalid API credentials.'],
+            'error' => ['code' => 'invalid_api_key', 'message' => 'Untrusted response echoing test-geo-key.'],
         ], 401),
     ]);
-    app()->forgetInstance(\App\Support\Geo\GeoClient::class);
+    app()->forgetInstance(GeoClient::class);
     app()->forgetInstance(GeoContract::class);
 
     $helper = (new ReflectionMethod(GeoFields::class, 'catalogUnavailableHelper'))->invoke(null);
 
-    expect($helper)->toContain('credenciais Geo inválidas')
-        ->and($helper)->toContain('GEO_INTERNAL_API_KEY');
+    expect($helper)->toContain('falha de autenticação')
+        ->and($helper)->not->toContain('test-geo-key');
+
+    Log::shouldHaveReceived('warning')->once()->with('Geo catalog unavailable in Filament field', [
+        'context' => 'country.helper',
+        'exception' => GeoAuthenticationException::class,
+        'status' => 401,
+        'endpoint' => '/v1/countries',
+    ]);
 });
 
 it('maps 429 and parses Retry-After', function () {

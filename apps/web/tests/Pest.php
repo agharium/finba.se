@@ -58,19 +58,19 @@ function geoFixture(string $name): array
     );
 }
 
-function fakeGeoContractApi(): void
+function fakeGeoContractApi(string $baseUrl = 'https://geo.test'): void
 {
     Http::fake([
-        'geo.test/v1/countries' => Http::response(geoFixture('countries')),
-        'geo.test/v1/countries/BR' => Http::response(geoFixture('country_br')),
-        'geo.test/v1/countries/search*' => Http::response([geoFixture('country_br')]),
-        'geo.test/v1/countries/BR/regions' => Http::response(geoFixture('regions_br')),
-        'geo.test/v1/regions/2021' => Http::response(geoFixture('region_rs')),
-        'geo.test/v1/regions/search*' => Http::response([geoFixture('region_rs')]),
-        'geo.test/v1/regions/2021/cities' => Http::response(geoFixture('cities_rs')),
-        'geo.test/v1/regions/2022/cities' => Http::response([]),
-        'geo.test/v1/cities/1001' => Http::response(geoFixture('city_tramandai_detail')),
-        'geo.test/v1/cities/search*' => Http::response(geoFixture('cities_search_tram')),
+        $baseUrl.'/v1/countries' => Http::response(geoFixture('countries')),
+        $baseUrl.'/v1/countries/BR' => Http::response(geoFixture('country_br')),
+        $baseUrl.'/v1/countries/search*' => Http::response([geoFixture('country_br')]),
+        $baseUrl.'/v1/countries/BR/regions' => Http::response(geoFixture('regions_br')),
+        $baseUrl.'/v1/regions/2021' => Http::response(geoFixture('region_rs')),
+        $baseUrl.'/v1/regions/search*' => Http::response([geoFixture('region_rs')]),
+        $baseUrl.'/v1/regions/2021/cities' => Http::response(geoFixture('cities_rs')),
+        $baseUrl.'/v1/regions/2022/cities' => Http::response([]),
+        $baseUrl.'/v1/cities/1001' => Http::response(geoFixture('city_tramandai_detail')),
+        $baseUrl.'/v1/cities/search*' => Http::response(geoFixture('cities_search_tram')),
     ]);
 }
 

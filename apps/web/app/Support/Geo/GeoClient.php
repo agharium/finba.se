@@ -39,7 +39,7 @@ class GeoClient
             $response = $this->request()
                 ->get($endpoint, $query);
 
-            if ($response->failed()) {
+            if (! $response->successful()) {
                 throw $this->mapFailedResponse($response, $endpoint);
             }
 
@@ -56,20 +56,17 @@ class GeoClient
             return $payload;
         } catch (GeoException $exception) {
             throw $exception;
-        } catch (ConnectionException $exception) {
+        } catch (ConnectionException) {
             throw new GeoConnectionException(
-                'Geo service connection failed: '.$exception->getMessage(),
+                'Geo service connection failed.',
                 $endpoint,
-                $exception,
             );
         } catch (RequestException $exception) {
-            throw $this->mapFailedResponse($exception->response, $endpoint, $exception);
-        } catch (Throwable $exception) {
+            throw $this->mapFailedResponse($exception->response, $endpoint);
+        } catch (Throwable) {
             throw new GeoException(
-                'Geo service unexpected error: '.$exception->getMessage(),
-                null,
-                $endpoint,
-                $exception,
+                'Geo service unexpected error.',
+                endpoint: $endpoint,
             );
         }
     }
@@ -89,13 +86,14 @@ class GeoClient
             ->asJson()
             ->timeout($this->timeout)
             ->connectTimeout($this->connectTimeout)
-            ->withHeaders($headers);
+            ->withHeaders($headers)
+            ->withoutRedirecting();
 
         if ($this->retryAttempts > 0) {
             $request = $request->retry(
                 $this->retryAttempts,
                 $this->retryDelay,
-                function (Throwable $exception): bool {
+                function (?Throwable $exception): bool {
                     if ($exception instanceof ConnectionException) {
                         return true;
                     }
@@ -110,39 +108,21 @@ class GeoClient
         return $request;
     }
 
-    private function mapFailedResponse(Response $response, string $endpoint, ?Throwable $previous = null): GeoException
+    private function mapFailedResponse(Response $response, string $endpoint): GeoException
     {
         $status = $response->status();
-        $message = $this->errorMessage($response) ?? "Geo service request failed with HTTP {$status}.";
+        $message = "Geo service request failed with HTTP {$status}.";
 
         return match (true) {
-            $status === 401 => new GeoAuthenticationException($message, $endpoint, $previous),
-            $status === 404 => new GeoNotFoundException($message, $endpoint, $previous),
+            $status === 401 => new GeoAuthenticationException($message, $endpoint),
+            $status === 404 => new GeoNotFoundException($message, $endpoint),
             $status === 429 => new GeoRateLimitException(
                 $message,
                 $this->retryAfterSeconds($response),
                 $endpoint,
-                $previous,
             ),
-            default => new GeoException($message, $status, $endpoint, $previous),
+            default => new GeoException($message, $status, $endpoint),
         };
-    }
-
-    private function errorMessage(Response $response): ?string
-    {
-        $payload = $response->json();
-
-        if (! is_array($payload)) {
-            return null;
-        }
-
-        $error = $payload['error'] ?? null;
-
-        if (is_array($error) && isset($error['message']) && is_string($error['message'])) {
-            return $error['message'];
-        }
-
-        return null;
     }
 
     private function retryAfterSeconds(Response $response): ?int

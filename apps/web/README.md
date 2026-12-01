@@ -15,7 +15,7 @@ Current development focuses on stability, UX refinement, performance, and commun
 ```text
 finba.se/
 ├── apps/web/   ← you are here (Laravel)
-└── apps/geo/   # Go Geo API (geographic source of truth)
+└── apps/geo/   # Legacy Geo service
 ```
 
 Work from this directory for Composer, Artisan, npm, Docker, and deploy scripts:
@@ -67,6 +67,7 @@ composer dev
 Useful environment notes:
 
 - `FINBA_STORAGE_DISK=local` for development
+- For location features, configure a server-side key for the independent Geo API. See [Geo configuration](docs/geo.md).
 - Google OAuth and Resend are optional locally
 - See `.env.example` for production reminders
 

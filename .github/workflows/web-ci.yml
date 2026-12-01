@@ -44,7 +44,7 @@ jobs:
 
       - name: Install npm dependencies and build assets
         run: |
-          npm ci --ignore-scripts
+          npm ci --include=optional --ignore-scripts
           npm run build
 
       - name: Pint
@@ -53,4 +53,6 @@ jobs:
       - name: Tests
         env:
           APP_ENV: testing
-        run: php artisan test --compact
+        run: |
+          touch .env.testing
+          APP_KEY="base64:$(openssl rand -base64 32)" php artisan test --compact

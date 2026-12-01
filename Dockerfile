@@ -8,7 +8,7 @@ FROM node:24-bookworm-slim AS frontend
 WORKDIR /app
 
 COPY package.json package-lock.json .npmrc ./
-RUN npm ci --ignore-scripts
+RUN npm ci --include=optional --ignore-scripts
 
 COPY vite.config.js postcss.config.js ./
 COPY resources ./resources
@@ -16,30 +16,10 @@ COPY public ./public
 
 RUN npm run build
 
-# -----------------------------------------------------------------------------
-# Stage 2: PHP dependencies
-# -----------------------------------------------------------------------------
-FROM composer:2 AS vendor
+FROM composer:2 AS composer
 
-WORKDIR /app
-
-COPY composer.json composer.lock ./
-RUN composer install \
-    --no-dev \
-    --no-interaction \
-    --prefer-dist \
-    --optimize-autoloader \
-    --no-scripts \
-    --ignore-platform-reqs
-
-COPY . .
-RUN mkdir -p storage/framework/views \
-    && composer dump-autoload --optimize --no-dev --no-interaction
-
-# -----------------------------------------------------------------------------
-# Stage 3: production runtime (FrankenPHP)
-# -----------------------------------------------------------------------------
-FROM dunglas/frankenphp:1-php8.4 AS runtime
+# Use the same PHP version and extensions for Composer and the runtime.
+FROM dunglas/frankenphp:1-php8.4 AS php-base
 
 WORKDIR /app
 
@@ -60,6 +40,24 @@ RUN apt-get update \
         sqlite3 \
         zip \
     && rm -rf /var/lib/apt/lists/*
+
+FROM php-base AS vendor
+
+COPY --from=composer /usr/bin/composer /usr/local/bin/composer
+COPY composer.json composer.lock ./
+RUN COMPOSER_ALLOW_SUPERUSER=1 composer install \
+    --no-dev \
+    --no-interaction \
+    --prefer-dist \
+    --optimize-autoloader \
+    --no-scripts \
+    && composer check-platform-reqs --no-dev
+
+COPY . .
+RUN mkdir -p storage/framework/views \
+    && COMPOSER_ALLOW_SUPERUSER=1 composer dump-autoload --optimize --no-dev --no-interaction
+
+FROM php-base AS runtime
 
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 COPY docker/php.ini "$PHP_INI_DIR/conf.d/99-finba.ini"

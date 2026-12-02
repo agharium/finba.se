@@ -16,7 +16,7 @@
         <dd>{{ $summary['accounts_receivable'] }}</dd>
     </div>
     <div class="finba-onboarding-summary__item">
-        <dt>Dízimos e ofertas</dt>
+        <dt>Contribuições religiosas</dt>
         <dd>{{ $summary['tither'] }}</dd>
     </div>
 </dl>

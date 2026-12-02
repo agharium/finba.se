@@ -1,205 +1,140 @@
 <?php
 
-use App\Enums\Purpose;
-use App\Enums\TransactionType;
-use App\Exceptions\TitheDeliveryException;
+use App\Models\Category;
 use App\Models\TitheCalculation;
 use App\Models\Transaction;
 use App\Models\User;
-use App\Services\TitheDeliverySelection;
-use App\Services\TitheDeliveryService;
-use App\Support\TitheMetrics;
+use App\Services\ContributionClassification;
+use App\Services\ContributionMetrics;
+use App\Services\TransactionService;
+use App\Support\DashboardMetrics;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
-function createTither(array $settings = []): User
-{
-    return User::query()->create([
-        'name' => 'Test Tither',
-        'email' => fake()->unique()->safeEmail(),
-        'password' => 'password',
-        'email_verified_at' => now(),
-        'settings' => array_merge([
-            'advanced' => false,
-            'tither' => true,
-            'accounts_receivable' => false,
-        ], $settings),
-    ]);
-}
-
-function createIncome(User $user, float $amount, Carbon $date, array $attributes = []): Transaction
-{
-    return Transaction::query()->create(array_merge([
-        'user_id' => $user->id,
-        'type' => TransactionType::INCOME->value,
-        'amount' => $amount,
-        'date' => $date,
-        'status' => 'PAID',
-    ], $attributes));
-}
-
-function createContributionExpense(User $user, float $amount, Carbon $date, Purpose $purpose): Transaction
+function contributionEntry(User $user, string $type, string $amount, array $extra = []): Transaction
 {
     return Transaction::query()->create([
-        'user_id' => $user->id,
-        'type' => TransactionType::EXPENSE->value,
-        'purpose' => $purpose->value,
-        'amount' => $amount,
-        'date' => $date,
-        'status' => 'PAID',
+        'user_id' => $user->id, 'type' => $type, 'amount' => $amount, 'status' => 'PAID',
+        'date' => '2025-01-02', 'tithe_eligible' => true, ...$extra,
     ]);
 }
 
-function deliverSelection(
-    User $user,
-    Carbon $month,
-    bool $tithe = false,
-    bool $offering = false,
-) {
-    return app(TitheDeliveryService::class)->deliver(
-        $user,
-        $month,
-        new TitheDeliverySelection($tithe, $offering),
-    );
-}
+it('keeps completed income and deductions out of new obligations without subtracting past deliveries', function () {
+    $user = User::factory()->create(['settings' => ['tither' => true]]);
+    $other = User::factory()->create();
+    $month = Carbon::parse('2025-01-01');
+    $income = contributionEntry($user, 'INCOME', '1000.00');
+    $expense = contributionEntry($user, 'EXPENSE', '200.00');
+    $category = Category::query()->create(['user_id' => $user->id, 'name' => 'Dízimo', 'types' => ['EXPENSE']]);
+    app(ContributionClassification::class)->save($user, ['TITHE' => [$category->id]]);
+    contributionEntry($user, 'EXPENSE', '80.00', ['category_id' => $category->id]);
+    $calculation = TitheCalculation::query()->create([
+        'user_id' => $user->id, 'period_start' => $month, 'period_end' => $month->copy()->endOfMonth(),
+        'base_amount' => '800.00', 'tithe_amount' => '80.00', 'offering_target_amount' => '0.00',
+        'offering_paid_amount' => '0.00', 'firstfruits_amount' => '0.00',
+    ]);
+    DB::table('tithe_calculations')->where('id', $calculation->id)->update(['state' => 'COMPLETED']);
+    foreach ([[$income, 'INCOME'], [$expense, 'DEDUCTION']] as [$entry, $role]) {
+        DB::table('tithe_calculation_items')->insert([
+            'tithe_calculation_id' => $calculation->id, 'transaction_id' => $entry->id, 'role' => $role, 'amount' => $entry->amount,
+        ]);
+    }
+    contributionEntry($user, 'INCOME', '500.00');
+    contributionEntry($user, 'EXPENSE', '150.00');
+    contributionEntry($other, 'INCOME', '900.00');
+    contributionEntry($user, 'INCOME', '900.00', ['status' => 'PENDING']);
+    contributionEntry($user, 'INCOME', '900.00', ['date' => '2025-01-30']);
+    $summary = app(ContributionMetrics::class)->forMonth($user, $month, Carbon::parse('2025-01-20'));
 
-it('delivers only tithe when selected', function () {
-    $user = createTither();
-    $month = Carbon::create(2026, 6, 1);
-
-    createIncome($user, 1000, Carbon::create(2026, 6, 14));
-
-    $result = deliverSelection($user, $month, tithe: true);
-
-    expect($result->deliveryTransactions)->toHaveCount(1)
-        ->and($result->deliveryTransactions->first()->purpose)->toBe(Purpose::TITHE)
-        ->and($result->calculation->tithe_amount)->toBe('100.00')
-        ->and($result->calculation->offering_paid_amount)->toBe('0.00')
-        ->and($result->calculation->firstfruits_amount)->toBe('0.00');
-
-    $summary = (new TitheMetrics((string) $user->id, $month))->summary();
-
-    expect($summary['tithe_pending'])->toBe(0)
-        ->and($summary['offering_pending'])->toBe(100.0)
-        ->and($summary['firstfruits'])->toBe('0.00');
+    expect($summary['pending_base'])->toBe('350.00')
+        ->and($summary['tithe_pending'])->toBe('35.00')
+        ->and($summary['base'])->toBe('1150.00')
+        ->and($summary['delivered']['TITHE'])->toBe('80.00')
+        ->and(Transaction::query()->count())->toBe(8)
+        ->and($income->tithed)->toBeTrue()->and($expense->tithed)->toBeTrue()
+        ->and(fn () => $expense->delete())->toThrow(ValidationException::class);
+    expect((new DashboardMetrics($user->id, $month))->monthlyTotals()['expense'])->toBe(430.0);
 });
 
-it('does not turn the firstfruits indicator into a delivery transaction', function () {
-    $user = createTither();
-    $month = Carbon::create(2026, 6, 1);
-
-    createIncome($user, 1000, $month);
-    createIncome($user, 365, $month, ['purpose' => Purpose::TITHE]);
-
-    $result = deliverSelection($user, $month, tithe: true, offering: true);
-
-    expect($result->deliveryTransactions->pluck('purpose')->all())->toBe([Purpose::TITHE, Purpose::OFFERING])
-        ->and($result->calculation->firstfruits_amount)->toBe('0.00')
-        ->and((new TitheMetrics($user->id, $month))->summary()['firstfruits'])->toBe('120.00');
+it('resolves classification dynamically with inheritance, override and explicit interruption', function () {
+    $user = User::factory()->create();
+    $other = User::factory()->create();
+    $parent = Category::query()->create(['user_id' => $user->id, 'name' => 'Pai', 'types' => ['EXPENSE']]);
+    $child = Category::query()->create(['user_id' => $user->id, 'name' => 'Filha', 'types' => ['EXPENSE'], 'parent_id' => $parent->id]);
+    $foreign = Category::query()->create(['user_id' => $other->id, 'name' => 'Externa', 'types' => ['EXPENSE']]);
+    $service = app(ContributionClassification::class);
+    $service->save($user, ['TITHE' => [$parent->id]]);
+    expect($service->effectiveFor($user)[$child->id])->toBe(['modality' => 'TITHE', 'source' => $parent->id]);
+    $service->save($user, ['OFFERING' => [$child->id]]);
+    expect($service->effectiveFor($user)[$child->id]['modality'])->toBe('OFFERING');
+    $service->save($user, ['NONE' => [$child->id], 'OFFERING' => []]);
+    expect($service->effectiveFor($user))->not->toHaveKey($child->id)
+        ->and(fn () => $service->save($user, ['FIRSTFRUITS' => [$parent->id]]))->toThrow(ValidationException::class)
+        ->and(fn () => $service->save($user, ['FIRSTFRUITS' => [$foreign->id]]))->toThrow(ValidationException::class);
 });
 
-it('reduces offering pending by offering already delivered', function () {
-    $user = createTither();
-    $month = Carbon::create(2026, 6, 1);
+it('uses historical tithe due for firstfruits and treats the offering target as voluntary', function () {
+    $user = User::factory()->create(['settings' => ['tither' => true]]);
+    $month = Carbon::parse('2025-01-01');
+    contributionEntry($user, 'INCOME', '10000.00');
+    contributionEntry($user, 'EXPENSE', '2000.00');
 
-    createIncome($user, 1000, Carbon::create(2026, 6, 10));
-    createContributionExpense($user, 40, Carbon::create(2026, 6, 12), Purpose::OFFERING);
+    foreach (['TITHE' => '500.00', 'OFFERING' => '300.00', 'FIRSTFRUITS' => '100.00'] as $modality => $amount) {
+        $category = Category::query()->create(['user_id' => $user->id, 'name' => $modality, 'types' => ['EXPENSE']]);
+        app(ContributionClassification::class)->save($user, [$modality => [$category->id]]);
+        contributionEntry($user, 'EXPENSE', $amount, ['category_id' => $category->id]);
+    }
 
-    $summary = (new TitheMetrics((string) $user->id, $month))->summary();
+    $metrics = app(ContributionMetrics::class);
+    $summary = $metrics->forMonth($user, $month);
+    expect($summary['tithe_due'])->toBe('800.00')
+        ->and($summary['firstfruits'])->toBe('263.01')
+        ->and($summary['offering_goal'])->toBe('800.00')
+        ->and($summary['offering_progress'])->toBe('37.50')
+        ->and($summary['delivered']['FIRSTFRUITS'])->toBe('100.00');
 
-    expect($summary['offering_target'])->toBe(100.0)
-        ->and($summary['offering_paid'])->toBe(40.0)
-        ->and($summary['offering_pending'])->toBe(60.0);
+    $user->update(['settings' => ['tither' => true, 'contributions' => ['offering_goal' => false]]]);
+    expect($metrics->forMonth($user, $month)['offering_goal'])->toBeNull();
 });
 
-it('allows partial deliveries without blocking remaining items', function () {
-    $user = createTither();
-    $month = Carbon::create(2026, 6, 1);
-
-    createIncome($user, 1000, Carbon::create(2026, 6, 10));
-
-    deliverSelection($user, $month, tithe: true);
-    $second = deliverSelection($user, $month, offering: true);
-
-    expect(TitheCalculation::query()->count())->toBe(2)
-        ->and($second->deliveryTransactions)->toHaveCount(1)
-        ->and($second->deliveryTransactions->first()->purpose)->toBe(Purpose::OFFERING);
-});
-
-it('prevents delivering an item without pending amount', function () {
-    $user = createTither();
-    $month = Carbon::create(2026, 6, 1);
-
-    createIncome($user, 1000, Carbon::create(2026, 6, 10));
-    deliverSelection($user, $month, tithe: true);
-
-    deliverSelection($user, $month, tithe: true);
-})->throws(TitheDeliveryException::class, 'dízimo');
-
-it('throws when nothing is selected', function () {
-    $user = createTither();
-    $month = Carbon::create(2026, 6, 1);
-
-    createIncome($user, 1000, Carbon::create(2026, 6, 10));
-
-    deliverSelection($user, $month);
-})->throws(TitheDeliveryException::class, 'Selecione ao menos um item');
-
-it('updates dashboard pending values after delivery', function () {
-    $user = createTither();
-    $month = Carbon::create(2026, 3, 1);
-
-    createIncome($user, 3000, Carbon::create(2026, 3, 5));
-
-    $before = (new TitheMetrics((string) $user->id, $month))->summary();
-
-    expect($before['combined'])->toBeGreaterThan(0);
-
-    deliverSelection($user, $month, tithe: true, offering: true);
-
-    $after = (new TitheMetrics((string) $user->id, $month))->summary();
-
-    expect($after['tithe_pending'])->toBe(0)
-        ->and($after['offering_pending'])->toBe(0)
-        ->and($after['firstfruits'])->toBe('0.00')
-        ->and($after['combined'])->toEqual(0);
-});
-
-it('excludes contribution incomes from eligible base amount', function () {
-    $user = createTither();
-    $month = Carbon::create(2026, 6, 1);
-
-    createIncome($user, 1000, Carbon::create(2026, 6, 10));
-    createIncome($user, 500, Carbon::create(2026, 6, 12), [
-        'purpose' => Purpose::TITHE->value,
+it('freezes independent category defaults and distinguishes legacy null from an explicit override', function () {
+    $user = User::factory()->create();
+    $category = Category::query()->create([
+        'user_id' => $user->id, 'name' => 'Mista', 'types' => ['INCOME', 'EXPENSE'],
+        'tithe_income_default' => true, 'tithe_expense_default' => false,
     ]);
 
-    $summary = (new TitheMetrics((string) $user->id, $month))->summary();
+    $income = contributionEntry($user, 'INCOME', '50.00', ['tithe_eligible' => null, 'category_id' => $category->id]);
+    $expense = contributionEntry($user, 'EXPENSE', '10.00', ['tithe_eligible' => null, 'category_id' => $category->id]);
+    $category->update(['tithe_income_default' => false]);
+    expect($income->fresh()->tithe_eligible)->toBeTrue()->and($expense->fresh()->tithe_eligible)->toBeFalse();
 
-    expect($summary['base_amount'])->toBe(1000.0)
-        ->and($summary['tithe_pending'])->toBe(100.0)
-        ->and($summary['firstfruits'])->toBe('164.38');
+    DB::table('transactions')->where('id', $income->id)->update(['tithe_eligible' => null]);
+    app(TransactionService::class)->update($income->fresh(), ['description' => 'Legado']);
+    expect($income->fresh()->tithe_eligible)->toBeNull();
+    app(TransactionService::class)->update($income->fresh(), ['tithe_eligible' => false]);
+    expect($income->fresh()->tithe_eligible)->toBeFalse();
 });
 
-it('throws when there is nothing pending for delivery', function () {
-    $user = createTither();
-    $month = Carbon::create(2026, 6, 1);
+it('leaves voluntary progress undefined at zero and permits reaching or exceeding the goal', function (string $deductions, string $offered, ?string $progress) {
+    $user = User::factory()->create(['settings' => ['tither' => true]]);
+    $month = Carbon::parse('2025-01-01');
+    $category = Category::query()->create(['user_id' => $user->id, 'name' => 'Oferta', 'types' => ['EXPENSE']]);
+    app(ContributionClassification::class)->save($user, ['OFFERING' => [$category->id]]);
+    contributionEntry($user, 'INCOME', '1000.00');
+    contributionEntry($user, 'EXPENSE', $deductions);
+    contributionEntry($user, 'EXPENSE', $offered, ['category_id' => $category->id]);
 
-    deliverSelection($user, $month, tithe: true);
-})->throws(TitheDeliveryException::class, 'Não há valores pendentes');
-
-it('delivers separately for different months', function () {
-    $user = createTither();
-
-    createIncome($user, 1000, Carbon::create(2026, 5, 10));
-    createIncome($user, 800, Carbon::create(2026, 6, 10));
-
-    deliverSelection($user, Carbon::create(2026, 5, 1), tithe: true, offering: true);
-
-    $juneSummary = (new TitheMetrics((string) $user->id, Carbon::create(2026, 6, 1)))->summary();
-
-    expect($juneSummary['combined'])->toBeGreaterThan(0)
-        ->and(TitheCalculation::query()->where('user_id', $user->id)->count())->toBe(1);
-});
+    $metrics = app(ContributionMetrics::class);
+    expect($metrics->forMonth($user, $month)['offering_progress'])->toBe($progress)
+        ->and($metrics->forMonth($user, $month->copy()->addMonth())['tithe_due'])->toBe('0.00');
+})->with([
+    ['0.00', '100.00', '100.00'],
+    ['0.00', '120.00', '120.00'],
+    ['1000.00', '10.00', null],
+    ['1100.00', '10.00', null],
+]);

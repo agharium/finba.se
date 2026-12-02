@@ -112,14 +112,16 @@ it('prevents quick registration when the person field is unavailable', function 
         ->and(Person::query()->count())->toBe(0);
 });
 
-it('rejects firstfruits in the category form', function () {
+it('accepts separate eligibility defaults for a mixed category', function () {
     Livewire::test(ManageCategories::class)
         ->mountAction('create')
-        ->fillForm(['name' => 'Finalidade inválida', 'types' => ['INCOME'], 'purpose' => 'FIRSTFRUITS'])
+        ->fillForm(['name' => 'Mista', 'types' => ['INCOME', 'EXPENSE'],
+            'tithe_income_default' => true, 'tithe_expense_default' => false])
         ->callMountedAction()
-        ->assertHasFormErrors(['purpose']);
+        ->assertHasNoFormErrors();
 
-    expect(Category::query()->count())->toBe(0);
+    expect(Category::query()->sole()->tithe_income_default)->toBeTrue()
+        ->and(Category::query()->sole()->tithe_expense_default)->toBeFalse();
 });
 
 it('preserves a legacy purpose when editing unrelated category fields', function () {

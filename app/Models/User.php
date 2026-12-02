@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\Locale;
 use App\Notifications\VerifyEmail;
+use App\Services\ContributionSettings;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Models\Contracts\HasAvatar;
@@ -74,7 +75,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, HasLocale
 
     public function isTither(): bool
     {
-        return $this->hasSetting('tither');
+        return ContributionSettings::for($this)['enabled'];
     }
 
     public function usesAccountsReceivable(): bool

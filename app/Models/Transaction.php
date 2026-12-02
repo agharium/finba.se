@@ -4,15 +4,18 @@ namespace App\Models;
 
 use App\Enums\Purpose;
 use App\Enums\TransactionType;
+use App\Services\TitheEligibility;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Validation\ValidationException;
 
 #[Fillable(['status',
     'type',
     'purpose',
+    'tithe_eligible',
     'amount',
     'description',
     'date',
@@ -30,12 +33,70 @@ class Transaction extends Model
 {
     use HasUuids;
 
+    protected static function booted(): void
+    {
+        static::saving(function (self $transaction): void {
+            if ($transaction->category_id && $transaction->isDirty(['category_id', 'user_id'])
+                && ! Category::query()->where('user_id', $transaction->user_id)->whereNull('archived_at')->whereKey($transaction->category_id)->exists()) {
+                throw ValidationException::withMessages(['category_id' => 'Selecione uma categoria da sua conta.']);
+            }
+        });
+
+        static::creating(function (self $transaction): void {
+            $transaction->tithe_eligible ??= TitheEligibility::categoryDefault(
+                $transaction->user_id, $transaction->category_id, $transaction->type,
+            );
+        });
+
+        static::updating(function (self $transaction): void {
+            if ($transaction->isDirty(['user_id', 'type', 'category_id', 'amount', 'date', 'status', 'tithe_eligible', 'tithe_calculation_id', 'deleted_at'])) {
+                $transaction->guardTitheSnapshot();
+            }
+        });
+        static::deleting(fn (self $transaction) => $transaction->guardTitheSnapshot());
+    }
+
+    public function activeTitheReservations(): BelongsToMany
+    {
+        return $this->belongsToMany(TitheCalculation::class, 'tithe_calculation_items')
+            ->wherePivotNull('released_at')
+            ->whereIn('tithe_calculations.state', ['OPEN', 'COMPLETED'])
+            ->whereIn('tithe_calculations.user_id', self::query()
+                ->select('user_id')->whereColumn('transactions.id', 'tithe_calculation_items.transaction_id'));
+    }
+
+    public function activeTitheDeliveries(): BelongsToMany
+    {
+        return $this->belongsToMany(TitheCalculation::class, 'tithe_delivery_allocations')
+            ->wherePivotNull('released_at')->whereIn('tithe_calculations.state', ['OPEN', 'COMPLETED']);
+    }
+
+    public function completedTitheCalculations(): BelongsToMany
+    {
+        return $this->activeTitheReservations()->where('tithe_calculations.state', 'COMPLETED');
+    }
+
+    public function getTithedAttribute(): bool
+    {
+        return $this->completedTitheCalculations()->exists();
+    }
+
+    private function guardTitheSnapshot(): void
+    {
+        if ($this->activeTitheReservations()->exists() || $this->activeTitheDeliveries()->exists()) {
+            throw ValidationException::withMessages([
+                'amount' => 'Esta movimentação está reservada ou vinculada a um cálculo de dízimo.',
+            ]);
+        }
+    }
+
     protected function casts(): array
     {
         return [
             'amount' => 'decimal:2',
             'date' => 'date',
             'purpose' => Purpose::class,
+            'tithe_eligible' => 'boolean',
             'type' => TransactionType::class,
             'geo_city_id' => 'integer',
         ];

@@ -30,8 +30,8 @@ class DashboardMetrics
             ->where('user_id', $this->userId)
             ->whereYear('date', $this->month->year)
             ->whereMonth('date', $this->month->month)
-            ->selectRaw("COALESCE(SUM(CASE WHEN type = 'INCOME' AND purpose IS NULL THEN amount ELSE 0 END), 0) as income")
-            ->selectRaw("COALESCE(SUM(CASE WHEN type = 'EXPENSE' AND purpose IS NULL THEN amount ELSE 0 END), 0) as expense")
+            ->selectRaw("COALESCE(SUM(CASE WHEN type = 'INCOME' THEN amount ELSE 0 END), 0) as income")
+            ->selectRaw("COALESCE(SUM(CASE WHEN type = 'EXPENSE' THEN amount ELSE 0 END), 0) as expense")
             ->first();
 
         $income = (float) $totals->income;
@@ -68,7 +68,6 @@ class DashboardMetrics
         return Transaction::query()
             ->where('transactions.user_id', $this->userId)
             ->where('transactions.type', TransactionType::EXPENSE->value)
-            ->whereNull('transactions.purpose')
             ->whereYear('transactions.date', $this->month->year)
             ->whereMonth('transactions.date', $this->month->month)
             ->whereNotNull('transactions.category_id')

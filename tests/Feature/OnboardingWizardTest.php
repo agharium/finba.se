@@ -37,7 +37,7 @@ function onboardingCompletionData(array $overrides = []): array
         'geo_region_id' => 2021,
         'geo_city_id' => 1001,
         'advanced' => false,
-        'tither' => false,
+        'contributions' => ['enabled' => false],
         'accounts_receivable' => false,
     ], $overrides);
 }
@@ -55,7 +55,7 @@ function submitOnboardingWizard($component, User $user, array $overrides = [])
         ->goToNextWizardStep()
         ->set('mountedActions.0.data.advanced', $data['advanced'])
         ->set('mountedActions.0.data.accounts_receivable', $data['accounts_receivable'])
-        ->set('mountedActions.0.data.tither', $data['tither'])
+        ->set('mountedActions.0.data.contributions', $data['contributions'])
         ->goToNextWizardStep();
 
     return $component->callMountedAction();
@@ -171,7 +171,7 @@ it('reflects enabled features in navigation after onboarding completion', functi
     $preferences->completeOnboarding($user, onboardingCompletionData([
         'advanced' => true,
         'accounts_receivable' => true,
-        'tither' => true,
+        'contributions' => ['enabled' => true, 'tithes' => true],
         'geo_city_id' => 1001,
     ]));
 
@@ -218,4 +218,18 @@ it('assigns external geo city id per user during onboarding', function () {
 
     expect($fresh->geo_city_id)->toBe(1001)
         ->and($fresh->geo_city_id)->not->toBe($otherUser->fresh()->geo_city_id);
+});
+
+it('starts contributions disabled and persists the optional modalities in the existing wizard', function () {
+    $user = onboardingUser();
+    $component = Livewire::actingAs($user)->test(Dashboard::class)
+        ->assertSet('mountedActions.0.data.contributions.enabled', false);
+
+    submitOnboardingWizard($component, $user, [
+        'contributions' => ['enabled' => true, 'tithes' => false, 'offerings' => true, 'offering_goal' => true, 'firstfruits' => false],
+    ])->assertRedirect(Dashboard::getUrl());
+
+    expect($user->fresh()->settings['contributions'])->toMatchArray([
+        'enabled' => true, 'tithes' => false, 'offerings' => true, 'offering_goal' => true, 'firstfruits' => false,
+    ]);
 });

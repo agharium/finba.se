@@ -12,6 +12,7 @@ use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Illuminate\Support\HtmlString;
 
 class UserPreferenceFormFields
 {
@@ -62,7 +63,7 @@ class UserPreferenceFormFields
         return [
             self::advancedToggle(),
             self::nestedAccountsReceivableGroup($nestedGroupClass),
-            self::titherToggle(),
+            self::contributionSettings(),
         ];
     }
 
@@ -96,10 +97,24 @@ class UserPreferenceFormFields
             ]);
     }
 
-    public static function titherToggle(): Toggle
+    public static function contributionSettings(): Section
     {
-        return Toggle::make('tither')
-            ->label('Calcular dízimos, ofertas e primícias')
-            ->helperText('Habilita ferramentas para cálculo automático com base nas suas movimentações.');
+        return Section::make('Contribuições religiosas')
+            ->description('Acompanhe suas contribuições de acordo com suas práticas pessoais. Você pode alterar estas opções a qualquer momento.')
+            ->statePath('contributions')
+            ->schema([
+                Toggle::make('enabled')->label('Acompanhar contribuições religiosas')->default(false)->live(),
+                Toggle::make('tithes')->label('Acompanhar dízimos')
+                    ->visible(fn (Get $get): bool => (bool) $get('enabled')),
+                Toggle::make('offerings')->label('Acompanhar ofertas')->live()
+                    ->visible(fn (Get $get): bool => (bool) $get('enabled')),
+                Toggle::make('firstfruits')->label('Acompanhar primícias')
+                    ->visible(fn (Get $get): bool => (bool) $get('enabled')),
+                Toggle::make('offering_goal')->label('Exibir meta voluntária de ofertas de 10%')
+                    ->visible(fn (Get $get): bool => $get('enabled') && $get('offerings'))
+                    ->helperText(new HtmlString(
+                        'Algumas pessoas adotam voluntariamente 10% para dízimos e outros 10% para ofertas, inspiradas na referência ao quinto em <a href="https://www.bibliaonline.com.br/acf/gn/47/23-26" target="_blank" rel="noopener noreferrer">Gênesis 47:23–26</a>. Trata-se de uma escolha pessoal, sem obrigação estabelecida pela passagem.'
+                    )),
+            ]);
     }
 }

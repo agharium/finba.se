@@ -88,7 +88,7 @@ class Dashboard extends BaseDashboard
                                     'geo_city_id' => $get('geo_city_id'),
                                     'advanced' => $get('advanced'),
                                     'accounts_receivable' => $get('accounts_receivable'),
-                                    'tither' => $get('tither'),
+                                    'contributions' => $get('contributions'),
                                 ]),
                             ]),
                     ]),

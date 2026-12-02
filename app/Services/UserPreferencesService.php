@@ -36,7 +36,7 @@ class UserPreferencesService
             'locale' => $locale,
             ...$location,
             'advanced' => $user->hasAdvancedMode(),
-            'tither' => $user->isTither(),
+            'contributions' => ContributionSettings::for($user),
             'accounts_receivable' => $user->hasSetting('accounts_receivable'),
         ];
     }
@@ -57,7 +57,7 @@ class UserPreferencesService
         $settings = $user->settings ?? [];
         $settings['locale'] = $locale;
         $settings['advanced'] = $advanced;
-        $settings['tither'] = (bool) ($state['tither'] ?? false);
+        $settings['contributions'] = ContributionSettings::merge($user, $state['contributions'] ?? []);
         $settings['accounts_receivable'] = $advanced ? (bool) ($state['accounts_receivable'] ?? false) : false;
 
         $geoCityId = $this->geoCityResolver->resolveForPersistence($state, $requireCity);
@@ -126,7 +126,7 @@ class UserPreferencesService
             'accounts_receivable' => ($state['advanced'] ?? false) && ($state['accounts_receivable'] ?? false)
                 ? 'Ativado'
                 : 'Desativado',
-            'tither' => ($state['tither'] ?? false) ? 'Ativado' : 'Desativado',
+            'tither' => ($state['contributions']['enabled'] ?? false) ? 'Ativado' : 'Desativado',
         ];
     }
 }

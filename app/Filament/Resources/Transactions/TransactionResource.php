@@ -9,12 +9,14 @@ use App\Enums\Purpose;
 use App\Enums\TransactionEntryMode;
 use App\Enums\TransactionType;
 use App\Filament\Components\MoneyInput;
+use App\Filament\Forms\TitheEligibilityFields;
 use App\Filament\Resources\People\PersonResource;
 use App\Filament\Resources\Transactions\Pages\ManageTransactions;
 use App\Models\Category;
 use App\Models\Loan;
 use App\Models\Person;
 use App\Models\Transaction;
+use App\Services\TitheEligibility;
 use App\Services\TransactionService;
 use App\Support\Geo\Support\GeoCityResolver;
 use App\Support\Geo\Support\GeoFields;
@@ -98,6 +100,7 @@ class TransactionResource extends Resource
                     ->required()
                     ->live()
                     ->afterStateUpdated(function (callable $get, callable $set, ?string $state): void {
+                        self::applyTitheDefault($get('category_id'), $state, $set);
                         $parentId = $get('parent_category_id');
 
                         if (! $parentId || ! $state) {
@@ -113,7 +116,7 @@ class TransactionResource extends Resource
                             $set('child_category_id', null);
                             $set('category_id', null);
                             $set('person_id', null); // opcional, se pessoa também depende do type
-                            $set('purpose', null);
+                            $set('tithe_eligible', false);
                         }
                     }),
 
@@ -234,7 +237,9 @@ class TransactionResource extends Resource
 
                 Select::make('parent_category_id')
                     ->label('Categoria')
-                    ->options(fn (callable $get): array => Category::query()
+                    ->options(fn (callable $get, ?Transaction $record): array => Category::query()
+                        ->where(fn (Builder $query) => $query->whereNull('archived_at')
+                            ->orWhereKey($record?->category?->parent_id ?? $record?->category_id))
                         ->where('user_id', Auth::id())
                         ->whereNull('parent_id')
                         ->when(
@@ -250,11 +255,11 @@ class TransactionResource extends Resource
                     ->live()
                     ->dehydrated(false)
                     ->disabled(fn (callable $get): bool => blank($get('type')))
-                    ->afterStateUpdated(function (callable $set, ?string $state): void {
+                    ->afterStateUpdated(function (callable $set, ?string $state, callable $get): void {
                         $set('child_category_id', null);
                         $set('category_id', $state);
 
-                        self::applyCategoryPurpose($state, $set);
+                        self::applyTitheDefault($state, $get('type'), $set);
                     })
                     ->hintAction(
                         Action::make('createCategory')
@@ -280,6 +285,7 @@ class TransactionResource extends Resource
                                     ->options(fn (): array => Category::query()
                                         ->where('user_id', Auth::id())
                                         ->whereNull('parent_id')
+                                        ->whereNull('archived_at')
                                         ->whereJsonContains('types', $get('type'))
                                         ->orderBy('name')
                                         ->pluck('name', 'id')
@@ -299,20 +305,14 @@ class TransactionResource extends Resource
                                     ->minItems(1)
                                     ->live(),
 
-                                Select::make('purpose')
-                                    ->label(__('contributions.category_purpose'))
-                                    ->options(Purpose::categoryOptions())
-                                    ->native(false)
-                                    ->nullable()
-                                    ->live()
-                                    ->helperText(__('contributions.category_purpose_help'))
-                                    ->visible(fn (): bool => (bool) Auth::user()?->isTither()),
+                                ...TitheEligibilityFields::category(),
                             ])
-                            ->action(function (array $data, callable $set): void {
+                            ->action(function (array $data, callable $set, callable $get): void {
                                 $category = Category::create([
                                     'name' => $data['name'],
                                     'types' => $data['types'],
-                                    'purpose' => $data['purpose'] ?? null,
+                                    'tithe_income_default' => $data['tithe_income_default'] ?? false,
+                                    'tithe_expense_default' => $data['tithe_expense_default'] ?? false,
                                     'user_id' => Auth::id(),
                                     'parent_id' => $data['parent_id'] ?? null,
                                 ]);
@@ -321,7 +321,7 @@ class TransactionResource extends Resource
                                     $set('type', $data['types'][0]);
                                 }
 
-                                $set('purpose', $category->purpose?->value ?? $category->purpose);
+                                self::applyTitheDefault($category->id, $get('type'), $set);
 
                                 if ($category->parent_id) {
                                     $set('parent_category_id', $category->parent_id);
@@ -337,7 +337,8 @@ class TransactionResource extends Resource
 
                 Select::make('child_category_id')
                     ->label('Subcategoria')
-                    ->options(fn (callable $get): array => Category::query()
+                    ->options(fn (callable $get, ?Transaction $record): array => Category::query()
+                        ->where(fn (Builder $query) => $query->whereNull('archived_at')->orWhereKey($record?->category_id))
                         ->where('user_id', Auth::id())
                         ->where('parent_id', $get('parent_category_id'))
                         ->orderBy('name')
@@ -360,7 +361,7 @@ class TransactionResource extends Resource
                         $set('category_id', $categoryId);
 
                         if (! $state) {
-                            self::applyCategoryPurpose($categoryId, $set);
+                            self::applyTitheDefault($categoryId, $get('type'), $set);
 
                             return;
                         }
@@ -375,7 +376,7 @@ class TransactionResource extends Resource
                             $set('type', $types[0]);
                         }
 
-                        self::applyCategoryPurpose($state, $set);
+                        self::applyTitheDefault($state, $get('type'), $set);
                     }),
 
                 Toggle::make('has_loan')
@@ -442,41 +443,9 @@ class TransactionResource extends Resource
                         && ! self::isReceivableLaterForm($get)
                     ),
 
-                Toggle::make('contribution_toggle')
-                    ->columnSpanFull()
-                    ->label(fn (callable $get): string => $get('type') === TransactionType::EXPENSE->value
-                        ? 'Esta despesa é uma contribuição (dízimo ou oferta)'
-                        : 'Entregar dízimo desta receita')
-                    ->helperText(fn (callable $get): string => $get('type') === TransactionType::EXPENSE->value
-                        ? 'Despesas marcadas como contribuição não entram novamente nos cálculos automáticos.'
-                        : 'Receitas marcadas aqui serão registradas como dízimo.')
-                    ->default(false)
-                    ->dehydrated(false)
-                    ->live()
-                    ->afterStateHydrated(function (callable $set, callable $get): void {
-                        $set('contribution_toggle', filled($get('purpose')));
-                    })
-                    ->afterStateUpdated(function (bool $state, callable $set, callable $get): void {
-                        if (! $state) {
-                            $set('purpose', null);
+                TitheEligibilityFields::transaction(),
 
-                            return;
-                        }
-
-                        $set(
-                            'purpose',
-                            $get('type') === TransactionType::EXPENSE->value
-                                ? Purpose::OFFERING->value
-                                : Purpose::TITHE->value
-                        );
-                    })
-                    ->visible(fn (callable $get): bool => (bool) Auth::user()?->isTither()
-                        && filled($get('type'))
-                        && ! self::isReceivableLaterForm($get)
-                    ),
-
-                Hidden::make('purpose')
-                    ->dehydrated(),
+                Hidden::make('tithe_eligibility_changed')->default(false)->dehydrated(false),
 
                 Hidden::make('category_id')
                     ->dehydrated(),
@@ -836,7 +805,8 @@ class TransactionResource extends Resource
                     EditAction::make('mobileEdit')
                         ->label('Editar')
                         ->mutateRecordDataUsing(fn (array $data): array => self::mutateTransactionRecordDataForForm($data))
-                        ->mutateDataUsing(fn (array $data): array => self::mutateTransactionFormDataForSave($data)),
+                        ->mutateDataUsing(fn (array $data): array => self::mutateTransactionFormDataForSave($data))
+                        ->using(fn (Transaction $record, array $data): Transaction => app(TransactionService::class)->update($record, $data)),
                     DeleteAction::make('mobileDelete')
                         ->label('Excluir')
                         ->requiresConfirmation()
@@ -846,7 +816,8 @@ class TransactionResource extends Resource
                             : 'Tem certeza que deseja excluir esta transação?')
                         ->before(function (Transaction $record): void {
                             self::guardGroupedInstallmentDeletion($record);
-                        }),
+                        })
+                        ->using(fn (Transaction $record): bool => app(TransactionService::class)->delete($record)),
                 ])
                     ->icon('heroicon-m-ellipsis-vertical')
                     ->label('Ações')
@@ -864,7 +835,8 @@ class TransactionResource extends Resource
                         'class' => 'finba-desktop-record-action',
                     ])
                     ->mutateRecordDataUsing(fn (array $data): array => self::mutateTransactionRecordDataForForm($data))
-                    ->mutateDataUsing(fn (array $data): array => self::mutateTransactionFormDataForSave($data)),
+                    ->mutateDataUsing(fn (array $data): array => self::mutateTransactionFormDataForSave($data))
+                    ->using(fn (Transaction $record, array $data): Transaction => app(TransactionService::class)->update($record, $data)),
                 DeleteAction::make()
                     ->extraAttributes([
                         'class' => 'finba-desktop-record-action',
@@ -876,7 +848,8 @@ class TransactionResource extends Resource
                         : 'Tem certeza que deseja excluir esta transação?')
                     ->before(function (Transaction $record): void {
                         self::guardGroupedInstallmentDeletion($record);
-                    }),
+                    })
+                    ->using(fn (Transaction $record): bool => app(TransactionService::class)->delete($record)),
             ]);
 
         // ->toolbarActions([
@@ -1077,7 +1050,7 @@ class TransactionResource extends Resource
             'counterparty' => collect([$person, $categoryPath])
                 ->filter()
                 ->implode(' • ') ?: '-',
-            'purpose' => self::formatPurpose($record->purpose),
+            'purpose' => Auth::user()?->isTither() ? self::formatPurpose($record->purpose) : null,
             'type' => TransactionType::fromState($record->type)?->value,
             'type_icon' => TransactionType::fromState($record->type) === TransactionType::INCOME ? '+' : '-',
             'type_label' => self::formatType($record->type),
@@ -1222,21 +1195,10 @@ class TransactionResource extends Resource
         };
     }
 
-    private static function applyCategoryPurpose(?string $categoryId, callable $set): void
+    private static function applyTitheDefault(?string $categoryId, ?string $type, callable $set): void
     {
-        if (! $categoryId) {
-            $set('purpose', null);
-
-            return;
-        }
-
-        $category = Category::query()
-            ->where('user_id', Auth::id())
-            ->find($categoryId);
-
-        $purpose = $category?->purpose;
-
-        $set('purpose', $purpose === Purpose::FIRSTFRUITS ? null : $purpose?->value);
+        $set('tithe_eligible', TitheEligibility::categoryDefault(Auth::id(), $categoryId, $type));
+        $set('tithe_eligibility_changed', true);
     }
 
     private static function userUsesAccountsReceivable(): bool

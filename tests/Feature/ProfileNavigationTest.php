@@ -3,9 +3,12 @@
 use App\Filament\Pages\Profile;
 use App\Filament\Resources\Loans\LoanResource;
 use App\Filament\Resources\People\PersonResource;
+use App\Models\Category;
 use App\Models\User;
+use App\Services\ContributionClassification;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -123,9 +126,70 @@ it('shows tither state from refreshed user after profile save', function () {
 
     Livewire::actingAs($user)
         ->test(Profile::class)
-        ->set('data.tither', true)
+        ->set('data.contributions.enabled', true)
         ->call('save')
         ->assertRedirect(Profile::getUrl());
 
     expect(auth()->user()->isTither())->toBeTrue();
+});
+
+it('saves contribution categories and preserves their classification when turning tracking off', function () {
+    $user = profileNavigationUser(['tither' => true]);
+    $category = Category::query()->create([
+        'user_id' => $user->id, 'name' => 'Doações', 'types' => ['EXPENSE'],
+    ]);
+
+    Livewire::actingAs($user)->test(Profile::class)
+        ->assertSet('data.contributions.offerings', true)
+        ->set('data.classification.OFFERING', [$category->id])
+        ->call('save')->assertHasNoErrors()->assertRedirect(Profile::getUrl());
+
+    Livewire::actingAs($user->fresh())->test(Profile::class)
+        ->set('data.contributions.enabled', false)
+        ->call('save')->assertRedirect(Profile::getUrl());
+
+    expect($user->fresh()->isTither())->toBeFalse()
+        ->and(app(ContributionClassification::class)->explicitFor($user))
+        ->toBe([$category->id => 'OFFERING']);
+});
+
+it('shows the offering goal only with the module and offerings enabled', function () {
+    $user = profileNavigationUser();
+    Livewire::actingAs($user)->test(Profile::class)
+        ->assertDontSee('Acompanhar ofertas')
+        ->assertDontSee('Gênesis')
+        ->set('data.contributions.enabled', true)
+        ->assertSee('Acompanhar ofertas')
+        ->assertDontSee('Gênesis')
+        ->set('data.contributions.offerings', true)
+        ->assertSee('Exibir meta voluntária de ofertas de 10%')
+        ->assertSee('Gênesis');
+});
+
+it('saves multiple expense categories for each contribution modality and rejects conflicting or income categories', function () {
+    $user = profileNavigationUser(['tither' => true]);
+    $values = [];
+    foreach (['TITHE', 'OFFERING', 'FIRSTFRUITS'] as $modality) {
+        for ($index = 1; $index <= 2; $index++) {
+            $values[$modality][] = Category::query()->create([
+                'user_id' => $user->id, 'name' => $modality.$index, 'types' => ['EXPENSE'],
+            ])->id;
+        }
+    }
+
+    $profile = Livewire::actingAs($user)->test(Profile::class);
+    foreach ($values as $modality => $ids) {
+        $profile->set('data.classification.'.$modality, $ids);
+    }
+    $profile->call('save')->assertHasNoErrors()->assertRedirect(Profile::getUrl());
+    $classification = app(ContributionClassification::class);
+    expect($classification->explicitFor($user))->toHaveCount(6);
+
+    $income = Category::query()->create(['user_id' => $user->id, 'name' => 'Receita', 'types' => ['INCOME']]);
+    expect(fn () => $classification->save($user, ['TITHE' => [$income->id]]))
+        ->toThrow(ValidationException::class);
+    Livewire::actingAs($user->fresh())->test(Profile::class)
+        ->set('data.classification.OFFERING', $values['TITHE'])
+        ->call('save')->assertHasErrors();
+    expect($classification->explicitFor($user))->toHaveCount(6);
 });

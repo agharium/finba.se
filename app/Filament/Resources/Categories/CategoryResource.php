@@ -2,13 +2,14 @@
 
 namespace App\Filament\Resources\Categories;
 
-use App\Enums\Purpose;
 use App\Enums\TransactionType;
+use App\Filament\Forms\TitheEligibilityFields;
 use App\Filament\Resources\Categories\Pages\ManageCategories;
 use App\Filament\Resources\People\PersonResource;
 use App\Models\Category;
 use App\Models\Person;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
@@ -70,7 +71,6 @@ class CategoryResource extends Resource
                         $types = $state ?? [];
 
                         if (blank($types)) {
-                            $set('purpose', null);
                             $set('parent_id', null);
                             $set('people', []);
 
@@ -207,20 +207,7 @@ class CategoryResource extends Resource
                     fn (Select $component): array => ($component->getGetCallback())('types') ?? [],
                 ),
 
-                Select::make('purpose')
-                    ->native(false)
-                    ->label(__('contributions.category_purpose'))
-                    ->options(Purpose::categoryOptions())
-                    ->formatStateUsing(fn (Purpose|string|null $state): Purpose|string|null => match ($state) {
-                        Purpose::FIRSTFRUITS, Purpose::FIRSTFRUITS->value => null,
-                        default => $state,
-                    })
-                    ->dehydrated(fn (?Category $record, mixed $state): bool => $record?->purpose !== Purpose::FIRSTFRUITS || filled($state))
-                    ->nullable()
-                    ->live()
-                    ->required(false)
-                    ->helperText(__('contributions.category_purpose_help'))
-                    ->visible(fn (): bool => (bool) Auth::user()?->isTither()),
+                ...TitheEligibilityFields::category(),
             ]);
     }
 
@@ -281,6 +268,8 @@ class CategoryResource extends Resource
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
 
+                TextColumn::make('archived_at')->label('Arquivada em')->dateTime()->toggleable(),
+
                 TextColumn::make('updated_at')
                     ->label('Atualizado em')
                     ->dateTime()
@@ -293,16 +282,17 @@ class CategoryResource extends Resource
             ->recordActions([
                 ViewAction::make(),
                 EditAction::make(),
+                Action::make('archive')->label('Arquivar')->requiresConfirmation()
+                    ->visible(fn (Category $record): bool => $record->archived_at === null)
+                    ->action(fn (Category $record): bool => $record->archive()),
                 DeleteAction::make()
                     ->requiresConfirmation()
                     ->modalHeading('Excluir categoria')
-                    ->modalDescription('Tem certeza que deseja excluir esta categoria?'),
+                    ->modalDescription('Tem certeza que deseja excluir esta categoria?')
+                    ->visible(fn (Category $record): bool => ! $record->transactions()->exists() && ! $record->children()->exists()),
             ])
             ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make()
-                        ->requiresConfirmation(),
-                ]),
+                BulkActionGroup::make([DeleteBulkAction::make()->requiresConfirmation()]),
             ]);
     }
 

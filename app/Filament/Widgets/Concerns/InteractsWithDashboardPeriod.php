@@ -3,7 +3,6 @@
 namespace App\Filament\Widgets\Concerns;
 
 use App\Support\DashboardMetrics;
-use App\Support\TitheMetrics;
 use Illuminate\Support\Carbon;
 use Livewire\Attributes\Reactive;
 
@@ -26,10 +25,5 @@ trait InteractsWithDashboardPeriod
     protected function dashboardMetrics(): DashboardMetrics
     {
         return DashboardMetrics::forCurrentUser($this->dashboardPeriod());
-    }
-
-    protected function titheMetrics(): TitheMetrics
-    {
-        return TitheMetrics::forCurrentUser($this->dashboardPeriod());
     }
 }

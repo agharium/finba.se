@@ -2,15 +2,23 @@
 
 namespace App\Filament\Pages;
 
+use App\Enums\Purpose;
 use App\Filament\Forms\UserPreferenceFormFields;
+use App\Models\Category;
+use App\Services\ContributionClassification;
 use App\Services\UserPreferencesService;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Computed;
 
 class Profile extends Page
 {
@@ -37,6 +45,9 @@ class Profile extends Page
             'username' => $user->username,
             'email' => $user->email,
             ...$preferences->defaultFormState($user),
+            'classification' => collect(app(ContributionClassification::class)->explicitFor($user))
+                ->groupBy(fn ($value) => $value ?? 'NONE', preserveKeys: true)
+                ->map(fn ($categories) => $categories->keys()->all())->all(),
         ]);
     }
 
@@ -75,7 +86,48 @@ class Profile extends Page
                 ...collect(UserPreferenceFormFields::featureToggles())
                     ->map(fn ($component) => $component->columnSpanFull())
                     ->all(),
+                Section::make('Categorias de contribuições')
+                    ->statePath('classification')
+                    ->columnSpanFull()
+                    ->visible(fn (Get $get): bool => (bool) $get('data.contributions.enabled', isAbsolute: true))
+                    ->schema([
+                        ...array_map(fn (Purpose $purpose): Select => $this->classificationSelect(
+                            $purpose->value, $purpose->getLabel(),
+                        )->visible(fn (Get $get): bool => $get('data.contributions.'.match ($purpose) {
+                            Purpose::TITHE => 'tithes',
+                            Purpose::OFFERING => 'offerings',
+                            Purpose::FIRSTFRUITS => 'firstfruits',
+                        }, isAbsolute: true)), Purpose::cases()),
+                        $this->classificationSelect('NONE', 'Interromper a herança'),
+                    ]),
             ]);
+    }
+
+    private function classificationSelect(string $key, string $label): Select
+    {
+        return Select::make($key)->label($label)->multiple()->searchable()->preload()
+            ->options(fn (): array => $this->contributionCategoryOptions)
+            ->disableOptionWhen(fn (string $value, Get $get): bool => collect(['TITHE', 'OFFERING', 'FIRSTFRUITS', 'NONE'])
+                ->reject(fn (string $other): bool => $other === $key)
+                ->contains(fn (string $other): bool => in_array($value, $get($other) ?? [], true)));
+    }
+
+    #[Computed]
+    public function contributionCategoryOptions(): array
+    {
+        $user = auth()->user();
+        $effective = app(ContributionClassification::class)->effectiveFor($user);
+        $categories = Category::query()->where('user_id', $user->id)->orderBy('name')->get()->keyBy('id');
+
+        return $categories->filter(fn (Category $category) => in_array('EXPENSE', $category->types ?? [], true))
+            ->mapWithKeys(function (Category $category) use ($effective, $categories): array {
+                $entry = $effective[$category->id] ?? null;
+                $suffix = $entry && $entry['source'] !== $category->id
+                    ? ' — herda '.Purpose::from($entry['modality'])->getLabel().' de '.$categories[$entry['source']]->name
+                    : '';
+
+                return [$category->id => $category->name.$suffix];
+            })->all();
     }
 
     public function save(UserPreferencesService $preferences): void
@@ -83,13 +135,26 @@ class Profile extends Page
         $state = $this->form->getState();
         $user = auth()->user();
 
-        $preferences->persistPreferences($user, $state, requireCity: true);
+        try {
+            DB::transaction(function () use ($preferences, $user, $state): void {
+                $preferences->persistPreferences($user, $state, requireCity: true);
+                if (filled($state['classification'] ?? [])) {
+                    app(ContributionClassification::class)->save($user, $state['classification']);
+                }
 
-        $user->update([
-            'name' => $state['name'],
-            'username' => $state['username'],
-            'email' => $state['email'],
-        ]);
+                $user->update([
+                    'name' => $state['name'],
+                    'username' => $state['username'],
+                    'email' => $state['email'],
+                ]);
+            });
+        } catch (ValidationException $exception) {
+            throw ValidationException::withMessages(
+                collect($exception->errors())->mapWithKeys(
+                    fn (array $messages, string $field) => ['data.'.$field => $messages],
+                )->all(),
+            );
+        }
 
         auth()->setUser(auth()->user()->fresh());
 

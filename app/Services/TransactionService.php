@@ -7,6 +7,7 @@ use App\Enums\TransactionType;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 
 class TransactionService
 {
@@ -51,6 +52,39 @@ class TransactionService
         return TransactionCreationResult::transaction($transaction);
     }
 
+    public function update(Transaction $transaction, array $data): Transaction
+    {
+        return DB::transaction(function () use ($transaction, $data): Transaction {
+            $transaction = Transaction::query()->whereKey($transaction->id)
+                ->where('user_id', $transaction->user_id)->lockForUpdate()->firstOrFail();
+
+            if (! array_intersect_key($data, array_flip(['category_id', 'parent_category_id', 'child_category_id']))) {
+                $data['category_id'] = $transaction->category_id;
+            }
+
+            $data = $this->prepareAttributes($data);
+            unset($data['user_id'], $data['purpose'], $data['tithe_calculation_id']);
+
+            if (! array_key_exists('tithe_eligible', $data)
+                && (($data['category_id'] ?? null) !== $transaction->category_id
+                    || ($data['type'] ?? $transaction->type->value) !== $transaction->type->value)) {
+                $data['tithe_eligible'] = TitheEligibility::categoryDefault(
+                    $transaction->user_id, $data['category_id'], $data['type'] ?? $transaction->type,
+                );
+            }
+
+            $transaction->update($data);
+
+            return $transaction;
+        });
+    }
+
+    public function delete(Transaction $transaction): bool
+    {
+        return DB::transaction(fn (): bool => (bool) Transaction::query()
+            ->whereKey($transaction->id)->where('user_id', $transaction->user_id)->lockForUpdate()->firstOrFail()->delete());
+    }
+
     /**
      * @param  array<string, mixed>  $data
      */
@@ -92,7 +126,6 @@ class TransactionService
             $data['first_installment_date'],
             $data['has_loan'],
             $data['loan_link_kind'],
-            $data['contribution_toggle'],
         );
 
         return $data;
@@ -110,6 +143,7 @@ class TransactionService
             'status',
             'type',
             'purpose',
+            'tithe_eligible',
             'amount',
             'description',
             'date',

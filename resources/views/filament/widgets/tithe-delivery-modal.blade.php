@@ -6,7 +6,6 @@
     $selection = new TitheDeliverySelection(
         deliverTithe: $deliverTithe,
         deliverOffering: $deliverOffering,
-        deliverFirstfruits: $deliverFirstfruits,
     );
 
     $selectedTotal = TitheMetrics::selectedTotal($summary, $selection);
@@ -70,34 +69,6 @@
                         class="finba-tithe-modal__toggle-input"
                     >
                     <span>Entregar oferta complementar</span>
-                </label>
-            @endif
-        </div>
-
-        <div @class([
-            'finba-tithe-modal__row',
-            'finba-tithe-modal__row--selectable' => $summary['firstfruits_pending'] > 0,
-            'finba-tithe-modal__row--fulfilled' => $summary['firstfruits_pending'] <= 0,
-        ])>
-            <div class="finba-tithe-modal__row-main">
-                <span class="finba-tithe-modal__label">Primícias pendentes</span>
-                <span class="finba-tithe-modal__value">
-                    @if ($summary['firstfruits_pending'] > 0)
-                        {{ DashboardMetrics::formatMoney($summary['firstfruits_pending']) }}
-                    @else
-                        Já cumpridas
-                    @endif
-                </span>
-            </div>
-
-            @if ($summary['firstfruits_pending'] > 0)
-                <label class="finba-tithe-modal__toggle">
-                    <input
-                        type="checkbox"
-                        wire:model.live="deliverFirstfruits"
-                        class="finba-tithe-modal__toggle-input"
-                    >
-                    <span>Entregar primícias</span>
                 </label>
             @endif
         </div>

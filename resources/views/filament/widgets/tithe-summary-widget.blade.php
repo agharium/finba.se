@@ -24,9 +24,9 @@
             </div>
 
             <div class="finba-dashboard-tithe__row">
-                <span class="finba-dashboard-tithe__label">Primícias</span>
+                <span class="finba-dashboard-tithe__label">{{ __('contributions.firstfruits') }}</span>
                 <span class="finba-dashboard-tithe__value">
-                    {{ DashboardMetrics::formatMoney($summary['firstfruits_pending']) }}
+                    {{ DashboardMetrics::formatMoney($summary['firstfruits']) }}
                 </span>
             </div>
 

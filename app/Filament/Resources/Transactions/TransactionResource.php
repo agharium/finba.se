@@ -9,6 +9,7 @@ use App\Enums\Purpose;
 use App\Enums\TransactionEntryMode;
 use App\Enums\TransactionType;
 use App\Filament\Components\MoneyInput;
+use App\Filament\Resources\People\PersonResource;
 use App\Filament\Resources\Transactions\Pages\ManageTransactions;
 use App\Models\Category;
 use App\Models\Loan;
@@ -53,6 +54,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
@@ -182,47 +184,49 @@ class TransactionResource extends Resource
                     ->default(now())
                     ->disabled(fn (?Transaction $record): bool => filled($record?->installment_group_id))
                     ->dehydrated(),
-                Select::make('person_id')
-                    ->label('Pessoa')
-                    ->options(fn (callable $get): array => Person::query()
-                        ->where('user_id', Auth::id())
-                        ->when(
-                            $get('type'),
-                            fn (Builder $query, string $type) => $query->whereJsonContains('types', $type),
-                        )
-                        ->orderBy('name')
-                        ->pluck('name', 'id')
-                        ->all())
-                    ->searchable()
-                    ->preload()
-                    ->nullable()
-                    ->live()
-                    ->required(fn (callable $get): bool => self::isReceivableLaterForm($get))
-                    ->visible(fn (): bool => (bool) Auth::user()?->hasAdvancedMode())
-                    ->disabled(fn (callable $get): bool => blank($get('type')))
-                    ->helperText(fn (callable $get): ?string => blank($get('type'))
-                        ? 'Selecione o tipo para carregar as pessoas compatíveis.'
-                        : null)
-                    ->live()
-                    ->afterStateUpdated(function (?string $state, callable $set): void {
-                        if (! $state) {
-                            return;
-                        }
-
-                        $person = Person::query()
+                PersonResource::withQuickCreate(
+                    Select::make('person_id')
+                        ->label('Pessoa')
+                        ->options(fn (callable $get): array => Person::query()
                             ->where('user_id', Auth::id())
-                            ->whereKey($state)
-                            ->first();
+                            ->when(
+                                $get('type'),
+                                fn (Builder $query, string $type) => $query->whereJsonContains('types', $type),
+                            )
+                            ->orderBy('name')
+                            ->pluck('name', 'id')
+                            ->all())
+                        ->searchable()
+                        ->preload()
+                        ->nullable()
+                        ->live()
+                        ->required(fn (callable $get): bool => self::isReceivableLaterForm($get))
+                        ->visible(fn (): bool => (bool) Auth::user()?->hasAdvancedMode())
+                        ->disabled(fn (callable $get): bool => blank($get('type')))
+                        ->helperText(fn (callable $get): ?string => blank($get('type'))
+                            ? 'Selecione o tipo para carregar as pessoas compatíveis.'
+                            : null)
+                        ->afterStateUpdated(function (?string $state, callable $set): void {
+                            if (! $state) {
+                                return;
+                            }
 
-                        if (! $person?->geo_city_id) {
-                            return;
-                        }
+                            $person = Person::query()
+                                ->where('user_id', Auth::id())
+                                ->whereKey($state)
+                                ->first();
 
-                        $location = app(GeoCityResolver::class)->formStateFromCityId($person->geo_city_id);
-                        $set('geo_country_code', $location['geo_country_code']);
-                        $set('geo_region_id', $location['geo_region_id']);
-                        $set('geo_city_id', $location['geo_city_id']);
-                    }),
+                            if (! $person?->geo_city_id) {
+                                return;
+                            }
+
+                            $location = app(GeoCityResolver::class)->formStateFromCityId($person->geo_city_id);
+                            $set('geo_country_code', $location['geo_country_code']);
+                            $set('geo_region_id', $location['geo_region_id']);
+                            $set('geo_city_id', $location['geo_city_id']);
+                        }),
+                    fn (Select $component): array => Arr::wrap(($component->getGetCallback())('type')),
+                ),
 
                 ...GeoFields::cascade(
                     visible: fn (): bool => (bool) Auth::user()?->hasAdvancedMode(),
@@ -293,22 +297,16 @@ class TransactionResource extends Resource
                                     ->columns(2)
                                     ->required()
                                     ->minItems(1)
-                                    ->live()
-                                    ->disabled(fn (callable $get): bool => filled($get('purpose'))),
+                                    ->live(),
 
                                 Select::make('purpose')
-                                    ->label('Finalidade especial')
-                                    ->options(Purpose::class)
+                                    ->label(__('contributions.category_purpose'))
+                                    ->options(Purpose::categoryOptions())
                                     ->native(false)
                                     ->nullable()
                                     ->live()
-                                    ->helperText('Opcional. Marque apenas categorias que representem contribuições como dízimo ou oferta. Isso impactará cálculos automáticos.')
-                                    ->visible(fn (): bool => (bool) Auth::user()?->isTither())
-                                    ->afterStateUpdated(function (?Purpose $state, callable $set): void {
-                                        if ($state) {
-                                            $set('types', [TransactionType::EXPENSE->value]);
-                                        }
-                                    }),
+                                    ->helperText(__('contributions.category_purpose_help'))
+                                    ->visible(fn (): bool => (bool) Auth::user()?->isTither()),
                             ])
                             ->action(function (array $data, callable $set): void {
                                 $category = Category::create([
@@ -1236,7 +1234,9 @@ class TransactionResource extends Resource
             ->where('user_id', Auth::id())
             ->find($categoryId);
 
-        $set('purpose', $category?->purpose?->value ?? null);
+        $purpose = $category?->purpose;
+
+        $set('purpose', $purpose === Purpose::FIRSTFRUITS ? null : $purpose?->value);
     }
 
     private static function userUsesAccountsReceivable(): bool

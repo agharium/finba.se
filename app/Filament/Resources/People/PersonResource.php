@@ -5,28 +5,34 @@ namespace App\Filament\Resources\People;
 use App\Enums\Gender;
 use App\Enums\TransactionType;
 use App\Filament\Resources\People\Pages\ManagePeople;
+use App\Models\Category;
 use App\Models\Person;
 use App\Support\Geo\Support\GeoCityResolver;
 use App\Support\Geo\Support\GeoFields;
 use App\Support\Geo\Support\GeoPresenter;
 use BackedEnum;
+use Closure;
+use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\CheckboxList;
-use Filament\Forms\Components\Grid;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class PersonResource extends Resource
 {
@@ -105,6 +111,9 @@ class PersonResource extends Resource
                             ->orderBy('categories.name'),
                     )
                     ->multiple()
+                    ->dehydrated()
+                    ->rule(fn () => Rule::exists('categories', 'id')->where('user_id', Auth::id())->whereNull('parent_id'))
+                    ->saveRelationshipsUsing(null)
                     ->searchable()
                     ->preload()
                     ->columnSpanFull()
@@ -208,9 +217,62 @@ class PersonResource extends Resource
             ]);
     }
 
+    /** @param Closure(Select): array $compatibleTypes */
+    public static function withQuickCreate(Select $select, Closure $compatibleTypes): Select
+    {
+        $canCreate = fn (Select $component): bool => Auth::user()?->hasAdvancedMode()
+            && self::canCreate()
+            && ! $component->isDisabled()
+            && $compatibleTypes($component) !== [];
+
+        return $select
+            ->registerActions([
+                Action::make('createPerson')
+                    ->label(__('contributions.quick_create_person'))
+                    ->link()
+                    ->icon(Heroicon::Plus)
+                    ->authorize($canCreate)
+                    ->modalHeading(__('contributions.quick_create_person'))
+                    ->schema(fn (Schema $schema): Schema => self::form($schema->model(Person::class)))
+                    ->fillForm(fn (Select $component): array => ['types' => $compatibleTypes($component)])
+                    ->action(function (Select $component, Schema $schema, array $data) use ($canCreate, $compatibleTypes): void {
+                        abort_unless($canCreate($component), 403);
+
+                        if (array_intersect($compatibleTypes($component), $data['types']) === []) {
+                            throw ValidationException::withMessages([$schema->getStatePath().'.types' => __('contributions.incompatible_person_types')]);
+                        }
+
+                        $person = self::createPerson($data);
+
+                        $component->state($component->isMultiple()
+                            ? [...$component->getState(), $person->getKey()]
+                            : $person->getKey());
+                        $component->refreshSelectedOptionLabel();
+                    }),
+            ])
+            ->belowContent(fn (Select $component): ?Action => $component->getAction('createPerson'));
+    }
+
+    public static function createPerson(array $data): Person
+    {
+        return self::savePerson(new Person(['user_id' => Auth::id()]), $data);
+    }
+
     public static function savePerson(Person $record, array $data): Person
     {
-        $categoryIds = $data['categories'] ?? [];
+        $categoryIds = isset($data['categories']) ? array_unique($data['categories']) : null;
+
+        if (filled($categoryIds)) {
+            $ownedCategoryCount = Category::query()
+                ->where('user_id', $record->user_id)
+                ->whereNull('parent_id')
+                ->whereKey($categoryIds)
+                ->count();
+
+            if ($ownedCategoryCount !== count($categoryIds)) {
+                throw ValidationException::withMessages(['categories' => __('contributions.invalid_person_categories')]);
+            }
+        }
 
         if (Auth::user()?->hasAdvancedMode()) {
             $data['geo_city_id'] = app(GeoCityResolver::class)->resolveForPersistence($data, required: false);
@@ -218,14 +280,16 @@ class PersonResource extends Resource
             $data['geo_city_id'] = null;
         }
 
-        unset($data['categories'], $data['geo_country_code'], $data['geo_region_id']);
+        unset($data['categories'], $data['geo_country_code'], $data['geo_region_id'], $data['user_id']);
 
-        $record->fill($data);
-        $record->save();
+        return DB::transaction(function () use ($record, $data, $categoryIds): Person {
+            $record->fill($data)->save();
+            if ($categoryIds !== null) {
+                $record->categories()->sync($categoryIds);
+            }
 
-        $record->categories()->sync($categoryIds);
-
-        return $record;
+            return $record;
+        });
     }
 
     private static function formatTypes(array|string|null $state): string

@@ -7,7 +7,6 @@ use App\Filament\Resources\People\PersonResource;
 use App\Models\Person;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ManageRecords;
-use Illuminate\Support\Facades\Auth;
 
 class ManagePeople extends ManageRecords
 {
@@ -21,14 +20,7 @@ class ManagePeople extends ManageRecords
             $this->withMobileCreateFab(
                 CreateAction::make()
                     ->color('info')
-                    ->mutateDataUsing(function (array $data): array {
-                        $data['user_id'] = Auth::id();
-
-                        return $data;
-                    })
-                    ->using(fn (array $data) => PersonResource::savePerson(new Person([
-                        'user_id' => Auth::id(),
-                    ]), $data)),
+                    ->using(fn (array $data): Person => PersonResource::createPerson($data)),
             ),
         ];
     }

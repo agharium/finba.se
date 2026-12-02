@@ -53,8 +53,6 @@ class TitheDeliveryService
 
             $offeringAmount = $selection->deliverOffering ? $summary['offering_pending'] : 0;
 
-            $firstfruitsAmount = $selection->deliverFirstfruits ? $summary['firstfruits_pending'] : 0;
-
             $calculation = TitheCalculation::query()->create([
 
                 'user_id' => $user->id,
@@ -71,7 +69,7 @@ class TitheDeliveryService
 
                 'offering_paid_amount' => $offeringAmount,
 
-                'firstfruits_amount' => $firstfruitsAmount,
+                'firstfruits_amount' => '0.00',
 
             ]);
 
@@ -133,30 +131,6 @@ class TitheDeliveryService
 
             }
 
-            if ($firstfruitsAmount > 0) {
-
-                $deliveryTransactions->push(
-
-                    $this->createDeliveryTransaction(
-
-                        user: $user,
-
-                        calculation: $calculation,
-
-                        purpose: Purpose::FIRSTFRUITS,
-
-                        amount: $firstfruitsAmount,
-
-                        description: sprintf('Entrega de primícias — %s', $monthLabel),
-
-                        date: $deliveryDate,
-
-                    ),
-
-                );
-
-            }
-
             return new TitheDeliveryResult($calculation, $deliveryTransactions);
 
         });
@@ -169,8 +143,6 @@ class TitheDeliveryService
      *     tithe_pending: float,
 
      *     offering_pending: float,
-
-     *     firstfruits_pending: float,
 
      * }  $summary
      */
@@ -185,11 +157,6 @@ class TitheDeliveryService
         if ($selection->deliverOffering && $summary['offering_pending'] <= 0) {
 
             throw TitheDeliveryException::itemNotPending('oferta complementar');
-        }
-
-        if ($selection->deliverFirstfruits && $summary['firstfruits_pending'] <= 0) {
-
-            throw TitheDeliveryException::itemNotPending('primícias');
         }
 
     }

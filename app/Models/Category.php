@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Validation\ValidationException;
 
 #[Fillable(['name', 'types', 'purpose', 'user_id', 'parent_id'])]
 class Category extends Model
@@ -16,6 +17,15 @@ class Category extends Model
     use HasUuids;
 
     protected $table = 'categories';
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $category): void {
+            if ($category->isDirty('purpose') && $category->purpose === Purpose::FIRSTFRUITS) {
+                throw ValidationException::withMessages(['purpose' => __('contributions.invalid_category_purpose')]);
+            }
+        });
+    }
 
     protected function casts(): array
     {

@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Categories;
 use App\Enums\Purpose;
 use App\Enums\TransactionType;
 use App\Filament\Resources\Categories\Pages\ManageCategories;
+use App\Filament\Resources\People\PersonResource;
 use App\Models\Category;
 use App\Models\Person;
 use BackedEnum;
@@ -68,11 +69,8 @@ class CategoryResource extends Resource
                     ->afterStateUpdated(function (?array $state, callable $get, callable $set): void {
                         $types = $state ?? [];
 
-                        if (! in_array(TransactionType::EXPENSE->value, $types, true)) {
-                            $set('purpose', null);
-                        }
-
                         if (blank($types)) {
+                            $set('purpose', null);
                             $set('parent_id', null);
                             $set('people', []);
 
@@ -179,56 +177,50 @@ class CategoryResource extends Resource
                             ? 'Nenhuma categoria disponível para vincular como pai.'
                             : null),
 
-                Select::make('people')
-                    ->label('Pessoas vinculadas')
-                    ->helperText('Quando esta categoria for usada em uma transação, estas pessoas estarão relacionadas a ela.')
-                    ->relationship(
-                        name: 'people',
-                        titleAttribute: 'name',
-                        modifyQueryUsing: fn (Builder $query, callable $get) => $query
-                            ->where('people.user_id', Auth::id())
-                            ->when(
-                                filled($get('types')),
-                                fn (Builder $query) => $query->where(function (Builder $query) use ($get) {
-                                    foreach ($get('types') as $type) {
-                                        $query->orWhereJsonContains('people.types', $type);
-                                    }
-                                }),
-                            )
-                            ->orderBy('people.name'),
-                    )
-                    ->multiple()
-                    ->searchable()
-                    ->preload()
-                    ->native(false)
-                    ->disabled(fn (callable $get): bool => blank($get('types')) || filled($get('parent_id')))
-                    ->visible(fn (): bool => (bool) Auth::user()?->hasAdvancedMode())
-                    ->helperText(fn (callable $get): string => filled($get('parent_id'))
-                        ? 'Subcategorias não podem ser vinculadas diretamente a pessoas. Vincule a categoria pai.'
-                        : 'Quando esta categoria for usada em uma transação, estas pessoas estarão relacionadas a ela.'),
+                PersonResource::withQuickCreate(
+                    Select::make('people')
+                        ->label('Pessoas vinculadas')
+                        ->relationship(
+                            name: 'people',
+                            titleAttribute: 'name',
+                            modifyQueryUsing: fn (Builder $query, callable $get) => $query
+                                ->where('people.user_id', Auth::id())
+                                ->when(
+                                    filled($get('types')),
+                                    fn (Builder $query) => $query->where(function (Builder $query) use ($get) {
+                                        foreach ($get('types') as $type) {
+                                            $query->orWhereJsonContains('people.types', $type);
+                                        }
+                                    }),
+                                )
+                                ->orderBy('people.name'),
+                        )
+                        ->multiple()
+                        ->searchable()
+                        ->preload()
+                        ->native(false)
+                        ->disabled(fn (callable $get): bool => blank($get('types')) || filled($get('parent_id')))
+                        ->visible(fn (): bool => (bool) Auth::user()?->hasAdvancedMode())
+                        ->helperText(fn (callable $get): string => filled($get('parent_id'))
+                            ? 'Subcategorias não podem ser vinculadas diretamente a pessoas. Vincule a categoria pai.'
+                            : 'Quando esta categoria for usada em uma transação, estas pessoas estarão relacionadas a ela.'),
+                    fn (Select $component): array => ($component->getGetCallback())('types') ?? [],
+                ),
 
                 Select::make('purpose')
                     ->native(false)
-                    ->label('Finalidade especial')
-                    ->options(Purpose::class)
+                    ->label(__('contributions.category_purpose'))
+                    ->options(Purpose::categoryOptions())
+                    ->formatStateUsing(fn (Purpose|string|null $state): Purpose|string|null => match ($state) {
+                        Purpose::FIRSTFRUITS, Purpose::FIRSTFRUITS->value => null,
+                        default => $state,
+                    })
+                    ->dehydrated(fn (?Category $record, mixed $state): bool => $record?->purpose !== Purpose::FIRSTFRUITS || filled($state))
                     ->nullable()
                     ->live()
                     ->required(false)
-                    ->helperText('Opcional. Marque apenas categorias que representem contribuições como dízimo ou oferta. Isso impactará cálculos automáticos.')
-                    ->visible(fn (): bool => (bool) Auth::user()?->isTither())
-                    ->afterStateUpdated(function (?Purpose $state, callable $get, callable $set): void {
-                        if (! $state) {
-                            return;
-                        }
-
-                        $types = $get('types') ?? [];
-
-                        if (! in_array(TransactionType::EXPENSE->value, $types, true)) {
-                            $types[] = TransactionType::EXPENSE->value;
-                        }
-
-                        $set('types', array_values(array_unique($types)));
-                    }),
+                    ->helperText(__('contributions.category_purpose_help'))
+                    ->visible(fn (): bool => (bool) Auth::user()?->isTither()),
             ]);
     }
 

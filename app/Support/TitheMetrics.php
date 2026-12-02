@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Enums\Purpose;
 use App\Enums\TransactionType;
 use App\Models\Transaction;
+use App\Services\FirstfruitsService;
 use App\Services\TitheDeliverySelection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -35,10 +36,7 @@ class TitheMetrics
      *     offering_target: float,
      *     offering_paid: float,
      *     offering_pending: float,
-     *     firstfruits_due: float,
-     *     firstfruits_paid: float,
-     *     firstfruits_pending: float,
-     *     firstfruits: float,
+     *     firstfruits: string,
      *     combined: float,
      * }
      */
@@ -53,11 +51,8 @@ class TitheMetrics
         $offeringPaid = $this->purposePaidInMonth(Purpose::OFFERING);
         $offeringPending = max(0, round($offeringTarget - $offeringPaid, 2));
 
-        $firstfruitsDue = round($baseAmount / $this->month->daysInMonth, 2);
-        $firstfruitsPaid = $this->purposePaidInMonth(Purpose::FIRSTFRUITS);
-        $firstfruitsPending = max(0, round($firstfruitsDue - $firstfruitsPaid, 2));
-
-        $combined = round($tithePending + $offeringPending + $firstfruitsPending, 2);
+        $firstfruits = app(FirstfruitsService::class)->forMonth($this->userId, $this->month);
+        $combined = round($tithePending + $offeringPending, 2);
 
         return [
             'base_amount' => $baseAmount,
@@ -68,10 +63,7 @@ class TitheMetrics
             'offering_target' => $offeringTarget,
             'offering_paid' => $offeringPaid,
             'offering_pending' => $offeringPending,
-            'firstfruits_due' => $firstfruitsDue,
-            'firstfruits_paid' => $firstfruitsPaid,
-            'firstfruits_pending' => $firstfruitsPending,
-            'firstfruits' => $firstfruitsPending,
+            'firstfruits' => $firstfruits,
             'combined' => $combined,
         ];
     }
@@ -107,7 +99,6 @@ class TitheMetrics
      * @param  array{
      *     tithe_pending: float,
      *     offering_pending: float,
-     *     firstfruits_pending: float,
      *     combined: float,
      * }  $summary
      */
@@ -116,7 +107,6 @@ class TitheMetrics
         $pendingItems = collect([
             'dízimos' => $summary['tithe_pending'],
             'oferta complementar' => $summary['offering_pending'],
-            'primícias' => $summary['firstfruits_pending'],
         ])->filter(fn (float $amount): bool => $amount > 0);
 
         if ($pendingItems->isEmpty()) {
@@ -150,10 +140,6 @@ class TitheMetrics
             $total += $summary['offering_pending'];
         }
 
-        if ($selection->deliverFirstfruits) {
-            $total += $summary['firstfruits_pending'];
-        }
-
         return round($total, 2);
     }
 
@@ -170,6 +156,8 @@ class TitheMetrics
         return (float) Transaction::query()
             ->where('user_id', $this->userId)
             ->where('purpose', $purpose->value)
+            ->where('type', TransactionType::EXPENSE->value)
+            ->where('status', 'PAID')
             ->whereYear('date', $this->month->year)
             ->whereMonth('date', $this->month->month)
             ->sum('amount');

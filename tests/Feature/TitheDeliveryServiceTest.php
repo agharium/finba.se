@@ -57,12 +57,11 @@ function deliverSelection(
     Carbon $month,
     bool $tithe = false,
     bool $offering = false,
-    bool $firstfruits = false,
 ) {
     return app(TitheDeliveryService::class)->deliver(
         $user,
         $month,
-        new TitheDeliverySelection($tithe, $offering, $firstfruits),
+        new TitheDeliverySelection($tithe, $offering),
     );
 }
 
@@ -84,41 +83,21 @@ it('delivers only tithe when selected', function () {
 
     expect($summary['tithe_pending'])->toBe(0)
         ->and($summary['offering_pending'])->toBe(100.0)
-        ->and($summary['firstfruits_pending'])->toBe(33.33);
+        ->and($summary['firstfruits'])->toBe('0.00');
 });
 
-it('delivers tithe and firstfruits when selected', function () {
+it('does not turn the firstfruits indicator into a delivery transaction', function () {
     $user = createTither();
     $month = Carbon::create(2026, 6, 1);
 
-    createIncome($user, 1000, Carbon::create(2026, 6, 14));
+    createIncome($user, 1000, $month);
+    createIncome($user, 365, $month, ['purpose' => Purpose::TITHE]);
 
-    $result = deliverSelection($user, $month, tithe: true, firstfruits: true);
+    $result = deliverSelection($user, $month, tithe: true, offering: true);
 
-    expect($result->deliveryTransactions)->toHaveCount(2);
-
-    $purposes = $result->deliveryTransactions->pluck('purpose')->map->value->all();
-
-    expect($purposes)->toContain(Purpose::TITHE->value, Purpose::FIRSTFRUITS->value);
-});
-
-it('delivers tithe offering and firstfruits when selected', function () {
-    $user = createTither();
-    $month = Carbon::create(2026, 6, 1);
-
-    createIncome($user, 1000, Carbon::create(2026, 6, 14));
-
-    $result = deliverSelection($user, $month, tithe: true, offering: true, firstfruits: true);
-
-    expect($result->deliveryTransactions)->toHaveCount(3);
-
-    $purposes = $result->deliveryTransactions->pluck('purpose')->map->value->all();
-
-    expect($purposes)->toContain(
-        Purpose::TITHE->value,
-        Purpose::OFFERING->value,
-        Purpose::FIRSTFRUITS->value,
-    );
+    expect($result->deliveryTransactions->pluck('purpose')->all())->toBe([Purpose::TITHE, Purpose::OFFERING])
+        ->and($result->calculation->firstfruits_amount)->toBe('0.00')
+        ->and((new TitheMetrics($user->id, $month))->summary()['firstfruits'])->toBe('120.00');
 });
 
 it('reduces offering pending by offering already delivered', function () {
@@ -142,11 +121,11 @@ it('allows partial deliveries without blocking remaining items', function () {
     createIncome($user, 1000, Carbon::create(2026, 6, 10));
 
     deliverSelection($user, $month, tithe: true);
-    $second = deliverSelection($user, $month, firstfruits: true);
+    $second = deliverSelection($user, $month, offering: true);
 
     expect(TitheCalculation::query()->count())->toBe(2)
         ->and($second->deliveryTransactions)->toHaveCount(1)
-        ->and($second->deliveryTransactions->first()->purpose)->toBe(Purpose::FIRSTFRUITS);
+        ->and($second->deliveryTransactions->first()->purpose)->toBe(Purpose::OFFERING);
 });
 
 it('prevents delivering an item without pending amount', function () {
@@ -178,13 +157,13 @@ it('updates dashboard pending values after delivery', function () {
 
     expect($before['combined'])->toBeGreaterThan(0);
 
-    deliverSelection($user, $month, tithe: true, offering: true, firstfruits: true);
+    deliverSelection($user, $month, tithe: true, offering: true);
 
     $after = (new TitheMetrics((string) $user->id, $month))->summary();
 
     expect($after['tithe_pending'])->toBe(0)
         ->and($after['offering_pending'])->toBe(0)
-        ->and($after['firstfruits_pending'])->toBe(0)
+        ->and($after['firstfruits'])->toBe('0.00')
         ->and($after['combined'])->toEqual(0);
 });
 
@@ -200,8 +179,8 @@ it('excludes contribution incomes from eligible base amount', function () {
     $summary = (new TitheMetrics((string) $user->id, $month))->summary();
 
     expect($summary['base_amount'])->toBe(1000.0)
-        ->and($summary['tithe_pending'])->toBe(0)
-        ->and($summary['firstfruits_pending'])->toBeGreaterThan(0);
+        ->and($summary['tithe_pending'])->toBe(100.0)
+        ->and($summary['firstfruits'])->toBe('164.38');
 });
 
 it('throws when there is nothing pending for delivery', function () {
@@ -217,7 +196,7 @@ it('delivers separately for different months', function () {
     createIncome($user, 1000, Carbon::create(2026, 5, 10));
     createIncome($user, 800, Carbon::create(2026, 6, 10));
 
-    deliverSelection($user, Carbon::create(2026, 5, 1), tithe: true, offering: true, firstfruits: true);
+    deliverSelection($user, Carbon::create(2026, 5, 1), tithe: true, offering: true);
 
     $juneSummary = (new TitheMetrics((string) $user->id, Carbon::create(2026, 6, 1)))->summary();
 

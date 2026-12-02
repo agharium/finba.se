@@ -35,8 +35,6 @@ class TitheSummaryWidget extends Widget implements HasActions, HasSchemas
 
     public bool $deliverOffering = false;
 
-    public bool $deliverFirstfruits = false;
-
     public static function canView(): bool
     {
         return auth()->user()?->isTither() ?? false;
@@ -48,7 +46,6 @@ class TitheSummaryWidget extends Widget implements HasActions, HasSchemas
 
         $this->deliverTithe = $summary['tithe_pending'] > 0;
         $this->deliverOffering = false;
-        $this->deliverFirstfruits = false;
     }
 
     public function deliverAction(): Action
@@ -80,7 +77,6 @@ class TitheSummaryWidget extends Widget implements HasActions, HasSchemas
                     $selection = new TitheDeliverySelection(
                         deliverTithe: $this->deliverTithe,
                         deliverOffering: $this->deliverOffering,
-                        deliverFirstfruits: $this->deliverFirstfruits,
                     );
 
                     $deliveryService->deliver(

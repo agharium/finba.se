@@ -10,12 +10,20 @@ enum Purpose: string implements HasLabel
     case OFFERING = 'OFFERING';
     case FIRSTFRUITS = 'FIRSTFRUITS';
 
+    public static function categoryOptions(): array
+    {
+        return [
+            self::TITHE->value => self::TITHE->getLabel(),
+            self::OFFERING->value => self::OFFERING->getLabel(),
+        ];
+    }
+
     public function getLabel(): string
     {
         return match ($this) {
-            self::TITHE => 'Dízimo',
-            self::OFFERING => 'Oferta',
-            self::FIRSTFRUITS => 'Primícias',
+            self::TITHE => __('contributions.tithe'),
+            self::OFFERING => __('contributions.offering'),
+            self::FIRSTFRUITS => __('contributions.firstfruits'),
         };
     }
 }

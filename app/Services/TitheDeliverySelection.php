@@ -7,7 +7,6 @@ readonly class TitheDeliverySelection
     public function __construct(
         public bool $deliverTithe = false,
         public bool $deliverOffering = false,
-        public bool $deliverFirstfruits = false,
     ) {}
 
     /**
@@ -18,14 +17,12 @@ readonly class TitheDeliverySelection
         return new self(
             deliverTithe: (bool) ($data['deliver_tithe'] ?? false),
             deliverOffering: (bool) ($data['deliver_offering'] ?? false),
-            deliverFirstfruits: (bool) ($data['deliver_firstfruits'] ?? false),
         );
     }
 
     public function hasSelection(): bool
     {
         return $this->deliverTithe
-            || $this->deliverOffering
-            || $this->deliverFirstfruits;
+            || $this->deliverOffering;
     }
 }

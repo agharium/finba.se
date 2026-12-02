@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['name', 'types', 'user_id', 'geo_city_id'])]
+#[Fillable(['name', 'gender', 'types', 'user_id', 'geo_city_id'])]
 class Person extends Model
 {
     use HasFactory;

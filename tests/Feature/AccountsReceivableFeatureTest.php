@@ -2,13 +2,15 @@
 
 use App\Enums\LoanType;
 use App\Models\User;
+use App\Services\FinancialAccountContext;
+use App\Services\UserPreferencesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
 function createUser(array $settings = []): User
 {
-    return User::query()->create([
+    return User::factory()->create([
         'name' => 'Test User',
         'email' => fake()->unique()->safeEmail(),
         'password' => 'password',
@@ -31,12 +33,9 @@ it('defaults accounts receivable setting to false', function () {
 it('allows enabling accounts receivable only for advanced users', function () {
     $user = createUser(['advanced' => true]);
 
-    $user->update([
-        'settings' => [
-            'advanced' => true,
-            'tither' => false,
-            'accounts_receivable' => true,
-        ],
+    app(UserPreferencesService::class)->persistPreferences(FinancialAccountContext::forPersonalAccount($user), [
+        'advanced' => true,
+        'accounts_receivable' => true,
     ]);
 
     expect($user->fresh()->usesAccountsReceivable())->toBeTrue();
@@ -48,15 +47,13 @@ it('clears accounts receivable when advanced mode is disabled', function () {
         'accounts_receivable' => true,
     ]);
 
-    $user->update([
-        'settings' => [
-            'advanced' => false,
-            'tither' => false,
-            'accounts_receivable' => true,
-        ],
+    app(UserPreferencesService::class)->persistPreferences(FinancialAccountContext::forPersonalAccount($user), [
+        'advanced' => false,
+        'accounts_receivable' => true,
     ]);
 
-    expect($user->fresh()->hasSetting('accounts_receivable'))->toBeFalse()
+    expect($user->personalFinancialAccount()->settings['accounts_receivable'])->toBeFalse()
+        ->and($user->fresh()->hasAdvancedMode())->toBeFalse()
         ->and($user->fresh()->usesAccountsReceivable())->toBeFalse();
 });
 
@@ -86,9 +83,8 @@ it('persists settings json for profile feature flags', function () {
         'accounts_receivable' => true,
     ]);
 
-    expect($user->fresh()->settings)->toMatchArray([
-        'advanced' => true,
-        'tither' => true,
-        'accounts_receivable' => true,
-    ]);
+    expect($user->fresh()->settings)->toMatchArray(['advanced' => true])
+        ->not->toHaveKeys(['tither', 'accounts_receivable'])
+        ->and($user->personalFinancialAccount()->settings)->toMatchArray(['accounts_receivable' => true])
+        ->and($user->personalFinancialAccount()->settings['contributions']['enabled'])->toBeTrue();
 });

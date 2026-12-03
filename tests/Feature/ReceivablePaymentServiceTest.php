@@ -9,6 +9,7 @@ use App\Models\Loan;
 use App\Models\Person;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\FinancialAccountContext;
 use App\Services\TransactionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -16,7 +17,7 @@ uses(RefreshDatabase::class);
 
 function receivablePaymentUser(): User
 {
-    return User::query()->create([
+    return User::factory()->create([
         'name' => 'Receivable Payment User',
         'email' => fake()->unique()->safeEmail(),
         'password' => 'password',
@@ -34,14 +35,14 @@ function receivablePaymentPerson(User $user): Person
     return Person::query()->create([
         'name' => fake()->name(),
         'types' => ['CONTACT'],
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
     ]);
 }
 
 function createOpenReceivable(User $user, Person $person, float $originalAmount): Loan
 {
     return Loan::query()->create([
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
         'person_id' => $person->id,
         'type' => LoanType::RECEIVABLE,
         'status' => LoanStatus::OPEN,
@@ -52,7 +53,7 @@ function createOpenReceivable(User $user, Person $person, float $originalAmount)
 
 function payReceivable(User $user, Loan $receivable, float $amount): Transaction
 {
-    return app(TransactionService::class)->create($user, [
+    return app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::INCOME->value,
         'payment_mode' => IncomePaymentMode::NOW->value,
         'amount' => $amount,
@@ -131,7 +132,7 @@ it('ignores non-paid income when calculating remaining balance', function () {
     $receivable = createOpenReceivable($user, $person, 500);
 
     Transaction::query()->create([
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
         'type' => TransactionType::INCOME->value,
         'amount' => 400,
         'loan_id' => $receivable->id,

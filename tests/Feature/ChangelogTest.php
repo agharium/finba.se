@@ -68,9 +68,10 @@ it('represents the first project date in the changelog', function () {
 });
 
 it('describes the current phase as beta', function () {
+    $tenant = changelogUser()->personalFinancialAccount();
     $banner = view('filament.components.alpha-banner', [
         'changelogUrl' => Changelog::getUrl(),
-        'feedbackUrl' => SendFeedback::getUrl(),
+        'feedbackUrl' => SendFeedback::getUrl(tenant: $tenant),
     ])->render();
 
     expect($banner)
@@ -92,15 +93,16 @@ it('describes the current phase as beta', function () {
 });
 
 it('links the release banner to changelog and feedback', function () {
+    $tenant = changelogUser()->personalFinancialAccount();
     $html = view('filament.components.alpha-banner', [
         'changelogUrl' => Changelog::getUrl(),
-        'feedbackUrl' => SendFeedback::getUrl(),
+        'feedbackUrl' => SendFeedback::getUrl(tenant: $tenant),
     ])->render();
 
     expect($html)
         ->toContain(Changelog::getUrl())
         ->toContain(route('changelog'))
-        ->toContain(SendFeedback::getUrl())
+        ->toContain(SendFeedback::getUrl(tenant: $tenant))
         ->toContain('finba_release_banner_dismissed')
         ->toContain('sessionStorage');
 });
@@ -108,9 +110,10 @@ it('links the release banner to changelog and feedback', function () {
 it('keeps changelog accessible regardless of banner dismissal state', function () {
     $this->withoutVite();
 
+    $tenant = changelogUser()->personalFinancialAccount();
     view('filament.components.alpha-banner', [
         'changelogUrl' => Changelog::getUrl(),
-        'feedbackUrl' => SendFeedback::getUrl(),
+        'feedbackUrl' => SendFeedback::getUrl(tenant: $tenant),
     ])->render();
 
     $this->actingAs(changelogUser())

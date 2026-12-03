@@ -23,8 +23,9 @@ function mobileFabUser(array $overrides = []): User
 it('exposes the mobile create fab on transactions, people and categories pages', function (string $page) {
     $user = mobileFabUser();
 
-    $component = Livewire::actingAs($user)
-        ->test($page)
+    $this->actingAs($user);
+
+    $component = Livewire::test($page)
         ->assertOk()
         ->assertSeeHtml('finba-mobile-fab');
 

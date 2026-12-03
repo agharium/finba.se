@@ -19,13 +19,13 @@ it('trusts proxies for cloud load balancers', function () {
         ->toContain('HEADER_X_FORWARDED_PORT');
 });
 
-it('documents cloud run production conventions in env example', function () {
+it('documents production conventions and Redis infrastructure in env example', function () {
     $example = file_get_contents(base_path('.env.example'));
 
     expect($example)
-        ->toContain('SESSION_DRIVER=database')
-        ->toContain('CACHE_STORE=database')
-        ->toContain('QUEUE_CONNECTION=database')
+        ->toContain('SESSION_DRIVER=redis')
+        ->toContain('CACHE_STORE=redis')
+        ->toContain('REDIS_QUEUE_RETRY_AFTER=90')
         ->toContain('LOG_CHANNEL=stderr')
         ->toContain('FINBA_STORAGE_DISK=finba')
         ->toContain('QUEUE_CONNECTION=sync')

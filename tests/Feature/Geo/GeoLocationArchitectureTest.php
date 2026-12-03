@@ -3,6 +3,7 @@
 use App\Models\Person;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\FinancialAccountContext;
 use App\Services\UserPreferencesService;
 use App\Support\Geo\Contracts\GeoContract;
 use App\Support\Geo\Facades\Geo;
@@ -30,13 +31,13 @@ it('stores geo_city_id as unsigned integers without a cities table', function ()
 it('casts geo_city_id to int on user transaction and person models', function () {
     $user = User::factory()->create(['geo_city_id' => '1001']);
     $person = Person::query()->create([
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
         'name' => 'Geo Person',
         'types' => ['CONTACT'],
         'geo_city_id' => '1001',
     ]);
     $transaction = Transaction::query()->create([
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
         'type' => 'EXPENSE',
         'amount' => 10,
         'status' => 'PAID',
@@ -58,7 +59,7 @@ it('persists external geo city id through preferences', function () {
 
     $user = User::factory()->create(['geo_city_id' => null]);
 
-    app(UserPreferencesService::class)->persistPreferences($user, [
+    app(UserPreferencesService::class)->persistPreferences(FinancialAccountContext::forPersonalAccount($user), [
         'locale' => 'pt_BR',
         'geo_country_code' => 'BR',
         'geo_region_id' => 2021,

@@ -1,0 +1,19 @@
+name: finba-dev-infra
+
+services:
+  redis:
+    image: redis:8.2.11-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:${FINBA_REDIS_PORT:-16379}:6379"
+    volumes:
+      - redis-data:/data
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  redis-data:

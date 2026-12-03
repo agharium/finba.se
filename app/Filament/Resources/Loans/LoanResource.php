@@ -7,6 +7,9 @@ use App\Enums\LoanType;
 use App\Enums\TransactionType;
 use App\Filament\Components\MoneyInput;
 use App\Filament\Resources\Loans\Pages\ManageLoans;
+use App\Filament\Support\ActiveFinancialAccount;
+use App\Filament\Support\LastFinancialUpdate;
+use App\Filament\Support\SessionResource;
 use App\Models\Category;
 use App\Models\Loan;
 use App\Models\Person;
@@ -22,7 +25,6 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
-use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -33,10 +35,11 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Auth;
 
-class LoanResource extends Resource
+class LoanResource extends SessionResource
 {
+    protected static bool $isScopedToTenant = false;
+
     protected static ?string $model = Loan::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBanknotes;
@@ -53,7 +56,7 @@ class LoanResource extends Resource
 
     public static function shouldRegisterNavigation(): bool
     {
-        return (bool) auth()->user()?->usesAccountsReceivable();
+        return auth()->check() && ActiveFinancialAccount::context()->usesAccountsReceivable();
     }
 
     public static function getEloquentQuery(): Builder
@@ -63,7 +66,7 @@ class LoanResource extends Resource
                 SoftDeletingScope::class,
             ])
             ->with(['person', 'commitments'])
-            ->where('user_id', Auth::id());
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id);
     }
 
     public static function form(Schema $schema): Schema
@@ -113,13 +116,13 @@ class LoanResource extends Resource
 
                 TextColumn::make('received_amount')
                     ->label('Recebido')
-                    ->state(fn (Loan $record): string => app(LoanBalanceService::class)->repaidAmount($record))
+                    ->state(fn (Loan $record): string => app(LoanBalanceService::class)->repaidAmount(ActiveFinancialAccount::context(), $record))
                     ->money()
                     ->visibleFrom('md'),
 
                 TextColumn::make('remaining_amount')
                     ->label('Falta receber')
-                    ->state(fn (Loan $record): string => app(LoanBalanceService::class)->remainingBalance($record))
+                    ->state(fn (Loan $record): string => app(LoanBalanceService::class)->remainingBalance(ActiveFinancialAccount::context(), $record))
                     ->money()
                     ->weight('bold')
                     ->color('warning')
@@ -224,7 +227,7 @@ class LoanResource extends Resource
 
     public static function registerPaymentAction(string $name = 'registerPayment'): Action
     {
-        return Action::make($name)
+        $action = Action::make($name)
             ->label('Registrar pagamento')
             ->icon('heroicon-m-banknotes')
             ->color('success')
@@ -233,20 +236,20 @@ class LoanResource extends Resource
             ->modalHeading('Registrar pagamento')
             ->modalSubmitActionLabel('Confirmar')
             ->fillForm(fn (Loan $record): array => [
-                'amount' => app(LoanBalanceService::class)->remainingBalance($record),
+                'amount' => app(LoanBalanceService::class)->remainingBalance(ActiveFinancialAccount::context(), $record),
                 'date' => now()->toDateString(),
             ])
             ->schema(fn (Loan $record): array => self::paymentFormSchema($record))
             ->action(function (Loan $record, array $data): void {
                 if ($record->type === LoanType::RECEIVABLE) {
                     app(ReceivablePaymentService::class)->registerPayment(
-                        auth()->user(),
+                        ActiveFinancialAccount::context(),
                         $record,
                         $data,
                     );
                 } else {
                     app(LoanPaymentService::class)->registerPayment(
-                        auth()->user(),
+                        ActiveFinancialAccount::context(),
                         $record,
                         $data,
                     );
@@ -257,6 +260,10 @@ class LoanResource extends Resource
                     ->success()
                     ->send();
             });
+
+        LastFinancialUpdate::apply($action);
+
+        return $action;
     }
 
     /**
@@ -265,7 +272,7 @@ class LoanResource extends Resource
     public static function paymentFormSchema(Loan $record): array
     {
         $summary = app(LoanBalanceService::class);
-        $user = $record->user;
+        $user = auth()->user();
 
         return [
             TextInput::make('_customer')
@@ -288,13 +295,13 @@ class LoanResource extends Resource
 
             TextInput::make('_received')
                 ->label('Já recebido')
-                ->default(app(ReceivablePaymentService::class)->formatMoney($summary->repaidAmount($record), $user))
+                ->default(app(ReceivablePaymentService::class)->formatMoney($summary->repaidAmount(ActiveFinancialAccount::context(), $record), $user))
                 ->disabled()
                 ->dehydrated(false),
 
             TextInput::make('_remaining')
                 ->label('Falta receber')
-                ->default(app(ReceivablePaymentService::class)->formatMoney($summary->remainingBalance($record), $user))
+                ->default(app(ReceivablePaymentService::class)->formatMoney($summary->remainingBalance(ActiveFinancialAccount::context(), $record), $user))
                 ->disabled()
                 ->dehydrated(false),
 
@@ -339,15 +346,15 @@ class LoanResource extends Resource
     {
         $balance = app(LoanBalanceService::class);
         $formatter = app(ReceivablePaymentService::class);
-        $user = $record->user;
+        $user = auth()->user();
 
         return [
             'description' => filled($record->description) ? $record->description : 'Conta a receber',
             'customer' => $record->person?->name,
             'created_at' => $record->created_at?->format('d/m/Y'),
             'original' => $formatter->formatMoney($record->original_amount, $user),
-            'received' => $formatter->formatMoney($balance->repaidAmount($record), $user),
-            'remaining' => $formatter->formatMoney($balance->remainingBalance($record), $user),
+            'received' => $formatter->formatMoney($balance->repaidAmount(ActiveFinancialAccount::context(), $record), $user),
+            'remaining' => $formatter->formatMoney($balance->remainingBalance(ActiveFinancialAccount::context(), $record), $user),
             'status_label' => $record->status->getLabel(),
             'is_open' => $record->status === LoanStatus::OPEN,
         ];
@@ -366,7 +373,7 @@ class LoanResource extends Resource
             ->withoutGlobalScopes([
                 SoftDeletingScope::class,
             ])
-            ->where('user_id', Auth::id());
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id);
     }
 
     private static function canRegisterPayment(Loan $record): bool
@@ -378,7 +385,7 @@ class LoanResource extends Resource
     private static function personOptions(): array
     {
         return Person::query()
-            ->where('user_id', Auth::id())
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
             ->orderBy('name')
             ->pluck('name', 'id')
             ->all();
@@ -387,7 +394,7 @@ class LoanResource extends Resource
     private static function incomeCategoryOptions(): array
     {
         return Category::query()
-            ->where('user_id', Auth::id())
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
             ->whereJsonContains('types', TransactionType::INCOME->value)
             ->orderBy('name')
             ->pluck('name', 'id')
@@ -400,7 +407,7 @@ class LoanResource extends Resource
     private static function availableYearOptions(): array
     {
         return Loan::query()
-            ->where('user_id', Auth::id())
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
             ->whereNotNull('created_at')
             ->pluck('created_at')
             ->map(fn ($date): int => Carbon::parse($date)->year)
@@ -416,7 +423,7 @@ class LoanResource extends Resource
     private static function availableMonthOptions(null|int|string $year = null): array
     {
         return Loan::query()
-            ->where('user_id', Auth::id())
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
             ->whereNotNull('created_at')
             ->when(
                 filled($year),

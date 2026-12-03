@@ -4,13 +4,14 @@ namespace App\Filament\Pages;
 
 use App\Enums\Purpose;
 use App\Filament\Forms\UserPreferenceFormFields;
+use App\Filament\Support\ActiveFinancialAccount;
+use App\Filament\Support\SessionPage;
 use App\Models\Category;
 use App\Services\ContributionClassification;
 use App\Services\UserPreferencesService;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
-use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
@@ -19,8 +20,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 
-class Profile extends Page
+class Profile extends SessionPage
 {
     protected static string|\BackedEnum|null $navigationIcon = Heroicon::OutlinedUserCircle;
 
@@ -36,6 +38,11 @@ class Profile extends Page
 
     public ?array $data = [];
 
+    #[Locked]
+    public array $financialFormSnapshot = [];
+
+    private const FINANCIAL_FIELDS = ['accounts_receivable', 'contributions', 'classification'];
+
     public function mount(UserPreferencesService $preferences): void
     {
         $user = auth()->user();
@@ -44,11 +51,12 @@ class Profile extends Page
             'name' => $user->name,
             'username' => $user->username,
             'email' => $user->email,
-            ...$preferences->defaultFormState($user),
-            'classification' => collect(app(ContributionClassification::class)->explicitFor($user))
+            ...$preferences->defaultFormState(ActiveFinancialAccount::context()),
+            'classification' => collect(app(ContributionClassification::class)->explicitFor(ActiveFinancialAccount::context()))
                 ->groupBy(fn ($value) => $value ?? 'NONE', preserveKeys: true)
                 ->map(fn ($categories) => $categories->keys()->all())->all(),
         ]);
+        $this->financialFormSnapshot = array_intersect_key($this->data, array_flip(self::FINANCIAL_FIELDS));
     }
 
     public function form(Schema $schema): Schema
@@ -88,6 +96,7 @@ class Profile extends Page
                     ->all(),
                 Section::make('Categorias de contribuições')
                     ->statePath('classification')
+                    ->disabled(fn (): bool => ! ActiveFinancialAccount::canAdminister())
                     ->columnSpanFull()
                     ->visible(fn (Get $get): bool => (bool) $get('data.contributions.enabled', isAbsolute: true))
                     ->schema([
@@ -116,8 +125,8 @@ class Profile extends Page
     public function contributionCategoryOptions(): array
     {
         $user = auth()->user();
-        $effective = app(ContributionClassification::class)->effectiveFor($user);
-        $categories = Category::query()->where('user_id', $user->id)->orderBy('name')->get()->keyBy('id');
+        $effective = app(ContributionClassification::class)->effectiveFor(ActiveFinancialAccount::context());
+        $categories = Category::query()->where('financial_account_id', ActiveFinancialAccount::context()->account->id)->orderBy('name')->get()->keyBy('id');
 
         return $categories->filter(fn (Category $category) => in_array('EXPENSE', $category->types ?? [], true))
             ->mapWithKeys(function (Category $category) use ($effective, $categories): array {
@@ -132,14 +141,23 @@ class Profile extends Page
 
     public function save(UserPreferencesService $preferences): void
     {
+        if (! ActiveFinancialAccount::canAdminister()
+            && array_intersect_key($this->data ?? [], array_flip(self::FINANCIAL_FIELDS)) !== $this->financialFormSnapshot) {
+            ActiveFinancialAccount::context()->authorize(master: true);
+        }
         $state = $this->form->getState();
         $user = auth()->user();
 
         try {
             DB::transaction(function () use ($preferences, $user, $state): void {
-                $preferences->persistPreferences($user, $state, requireCity: true);
-                if (filled($state['classification'] ?? [])) {
-                    app(ContributionClassification::class)->save($user, $state['classification']);
+                $context = ActiveFinancialAccount::context();
+                if (ActiveFinancialAccount::canAdminister()) {
+                    $preferences->persistPreferences($context, $state, requireCity: true);
+                    if (filled($state['classification'] ?? [])) {
+                        app(ContributionClassification::class)->save($context, $state['classification']);
+                    }
+                } else {
+                    $preferences->persistPersonalPreferences($user, $state, requireCity: true);
                 }
 
                 $user->update([

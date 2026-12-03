@@ -19,6 +19,7 @@ class PersonFactory extends Factory
             'name' => fake()->name(),
             'types' => ['CONTACT'],
             'user_id' => User::factory(),
+            'financial_account_id' => fn (array $attributes) => User::query()->findOrFail($attributes['user_id'])->personalFinancialAccount()->id,
         ];
     }
 }

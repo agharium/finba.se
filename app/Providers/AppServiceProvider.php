@@ -4,12 +4,24 @@ namespace App\Providers;
 
 use App\Filament\Pages\Changelog;
 use App\Filament\Pages\SendFeedback;
+use App\Filament\Support\FinancialAccountSelection;
+use App\Http\Middleware\ResolveFinancialAccount;
+use App\Models\FinancialAccount;
+use App\Models\User;
+use App\Services\FinancialWriteAudit;
+use Filament\Facades\Filament;
 use Filament\Support\Facades\FilamentView;
 use Filament\View\PanelsRenderHook;
+use Illuminate\Contracts\View\View;
+use Illuminate\Database\Events\ConnectionEstablished;
+use Illuminate\Foundation\Events\DiagnosingHealth;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\ServiceProvider;
+use Pdo\Sqlite;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -18,6 +30,46 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->scoped(FinancialWriteAudit::class);
+        Event::listen(ConnectionEstablished::class, function (ConnectionEstablished $event): void {
+            if ($event->connection->getDriverName() === 'sqlite') {
+                $registered = new \WeakMap;
+                $event->connection->beforeExecuting(function ($query, $bindings, $connection) use ($registered): void {
+                    $pdo = $connection->getPdo();
+                    if (isset($registered[$pdo])) {
+                        return;
+                    }
+
+                    $functions = [
+                        'finba_audit_actor' => fn () => app(FinancialWriteAudit::class)->actor(),
+                        'finba_audit_time' => fn () => now()->toDateTimeString(),
+                    ];
+                    foreach ($functions as $name => $function) {
+                        if ($pdo instanceof Sqlite) {
+                            $pdo->createFunction($name, $function, 0);
+                        } else {
+                            $pdo->sqliteCreateFunction($name, $function, 0);
+                        }
+                    }
+                    $registered[$pdo] = true;
+                });
+            }
+        });
+
+        FilamentView::registerRenderHook(
+            PanelsRenderHook::HEAD_END,
+            fn () => view('filament.components.financial-selection-reload'),
+        );
+
+        FilamentView::registerRenderHook(PanelsRenderHook::TOPBAR_START, function (): ?View {
+            $account = Filament::getTenant();
+            $user = Filament::auth()->user();
+
+            return $account instanceof FinancialAccount && $user
+                ? view('filament.components.financial-account-menu', ['account' => $account, 'accounts' => $user->getTenants(Filament::getCurrentOrDefaultPanel())])
+                : null;
+        });
+
         FilamentView::registerRenderHook(
             'panels::auth.login.form.after',
             fn () => view('auth.socialite.google')
@@ -92,8 +144,67 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+
+        \Livewire\on('dehydrate', function ($component, $context): void {
+            if ($selection = request()->attributes->get(ResolveFinancialAccount::SELECTION)) {
+                $context->addMemo('financial_selection', $selection);
+            }
+        });
+
+        \Livewire\on('snapshot-verified', function (array $snapshot): void {
+            $current = request()->attributes->get(ResolveFinancialAccount::SELECTION);
+            $original = $snapshot['memo']['financial_selection'] ?? null;
+            if ($current !== null || $original !== null) {
+                $actor = request()->user();
+                $latest = $actor instanceof User ? FinancialAccountSelection::current($actor) : null;
+                abort_unless(
+                    $current !== null && $current === $original && $current === $latest,
+                    409, FinancialAccountSelection::RELOAD, FinancialAccountSelection::CONFLICT_HEADERS,
+                );
+            }
+        });
+
+        Event::listen(DiagnosingHealth::class, function (): void {
+            if (config('session.driver') === 'redis') {
+                Redis::connection('sessions')->ping();
+                Redis::connection('locks')->ping();
+            }
+            if (config('cache.default') === 'redis') {
+                Redis::connection('cache')->ping();
+            }
+            if (config('queue.default') === 'redis') {
+                Redis::connection('queue')->ping();
+            }
+        });
+
+        $this->validateRedisSeparation();
+
         if (app()->environment('production')) {
             URL::forceScheme('https');
+        }
+    }
+
+    private function validateRedisSeparation(): void
+    {
+        $redisSessions = config('session.driver') === 'redis';
+        if (! $redisSessions && config('cache.default') !== 'redis' && config('queue.default') !== 'redis') {
+            return;
+        }
+
+        $databases = array_map(
+            fn (string $connection) => config("database.redis.{$connection}.database"),
+            ['cache', 'sessions', 'locks', 'queue'],
+        );
+        if (count(array_unique($databases)) !== count($databases)) {
+            throw new \LogicException('Redis cache, sessions, locks and queue require distinct logical databases.');
+        }
+
+        if (($redisSessions && (config('session.connection') !== 'sessions' || config('session.block_store') !== 'redis-locks'
+                || ! in_array(config('session.store'), [null, 'redis'], true)))
+            || config('cache.stores.redis.connection') !== 'cache'
+            || config('cache.stores.redis.lock_connection') !== 'locks'
+            || config('queue.connections.redis.connection') !== 'queue') {
+            throw new \LogicException('Redis stores must use their dedicated connections.');
         }
     }
 }

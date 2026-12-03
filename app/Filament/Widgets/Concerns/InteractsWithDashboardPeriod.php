@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets\Concerns;
 
+use App\Filament\Support\ActiveFinancialAccount;
 use App\Support\DashboardMetrics;
 use Illuminate\Support\Carbon;
 use Livewire\Attributes\Reactive;
@@ -24,6 +25,6 @@ trait InteractsWithDashboardPeriod
 
     protected function dashboardMetrics(): DashboardMetrics
     {
-        return DashboardMetrics::forCurrentUser($this->dashboardPeriod());
+        return new DashboardMetrics(ActiveFinancialAccount::context(), $this->dashboardPeriod());
     }
 }

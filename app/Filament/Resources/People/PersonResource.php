@@ -5,6 +5,9 @@ namespace App\Filament\Resources\People;
 use App\Enums\Gender;
 use App\Enums\TransactionType;
 use App\Filament\Resources\People\Pages\ManagePeople;
+use App\Filament\Support\ActiveFinancialAccount;
+use App\Filament\Support\LastFinancialUpdate;
+use App\Filament\Support\SessionResource;
 use App\Models\Category;
 use App\Models\Person;
 use App\Support\Geo\Support\GeoCityResolver;
@@ -22,20 +25,19 @@ use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Resources\Resource;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
-class PersonResource extends Resource
+class PersonResource extends SessionResource
 {
+    protected static bool $isScopedToTenant = false;
+
     protected static ?string $model = Person::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUserGroup;
@@ -52,13 +54,13 @@ class PersonResource extends Resource
 
     public static function shouldRegisterNavigation(): bool
     {
-        return (bool) auth()->user()?->hasAdvancedMode();
+        return ActiveFinancialAccount::hasAdvancedFeatures();
     }
 
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->where('user_id', Auth::id());
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id);
     }
 
     public static function form(Schema $schema): Schema
@@ -98,7 +100,7 @@ class PersonResource extends Resource
                         name: 'categories',
                         titleAttribute: 'name',
                         modifyQueryUsing: fn (Builder $query, callable $get) => $query
-                            ->where('categories.user_id', Auth::id())
+                            ->where('categories.financial_account_id', ActiveFinancialAccount::context()->account->id)
                             ->whereNull('categories.parent_id')
                             ->when(
                                 filled($get('types')),
@@ -112,16 +114,16 @@ class PersonResource extends Resource
                     )
                     ->multiple()
                     ->dehydrated()
-                    ->rule(fn () => Rule::exists('categories', 'id')->where('user_id', Auth::id())->whereNull('parent_id'))
+                    ->rule(fn () => Rule::exists('categories', 'id')->where('financial_account_id', ActiveFinancialAccount::context()->account->id)->whereNull('parent_id'))
                     ->saveRelationshipsUsing(null)
                     ->searchable()
                     ->preload()
                     ->columnSpanFull()
                     ->disabled(fn (callable $get): bool => blank($get('types')))
-                    ->visible(fn (): bool => (bool) Auth::user()?->hasAdvancedMode()),
+                    ->visible(fn (): bool => ActiveFinancialAccount::hasAdvancedFeatures()),
 
                 ...GeoFields::cascade(
-                    visible: fn (): bool => (bool) Auth::user()?->hasAdvancedMode(),
+                    visible: fn (): bool => ActiveFinancialAccount::hasAdvancedFeatures(),
                 ),
             ]);
     }
@@ -142,7 +144,7 @@ class PersonResource extends Resource
                     ->label('Cidade')
                     ->formatStateUsing(fn (?int $state): ?string => app(GeoPresenter::class)->fullLabel($state))
                     ->placeholder('-')
-                    ->visible(fn (): bool => (bool) Auth::user()?->hasAdvancedMode()),
+                    ->visible(fn (): bool => ActiveFinancialAccount::hasAdvancedFeatures()),
 
                 TextEntry::make('created_at')
                     ->label('Criado em')
@@ -177,7 +179,7 @@ class PersonResource extends Resource
                     ->label('Cidade')
                     ->formatStateUsing(fn (?int $state): ?string => app(GeoPresenter::class)->cityLabel($state))
                     ->placeholder('-')
-                    ->visible(fn (): bool => (bool) Auth::user()?->hasAdvancedMode()),
+                    ->visible(fn (): bool => ActiveFinancialAccount::hasAdvancedFeatures()),
 
                 TextColumn::make('created_at')
                     ->label('Criado em')
@@ -195,8 +197,8 @@ class PersonResource extends Resource
                 //
             ])
             ->recordActions([
-                ViewAction::make(),
-                EditAction::make()
+                ViewAction::make()->tap(LastFinancialUpdate::apply(...)),
+                EditAction::make()->tap(LastFinancialUpdate::apply(...))
                     ->fillForm(fn (Person $record): array => [
                         'name' => $record->name,
                         'types' => $record->types,
@@ -220,7 +222,7 @@ class PersonResource extends Resource
     /** @param Closure(Select): array $compatibleTypes */
     public static function withQuickCreate(Select $select, Closure $compatibleTypes): Select
     {
-        $canCreate = fn (Select $component): bool => Auth::user()?->hasAdvancedMode()
+        $canCreate = fn (Select $component): bool => ActiveFinancialAccount::hasAdvancedFeatures()
             && self::canCreate()
             && ! $component->isDisabled()
             && $compatibleTypes($component) !== [];
@@ -255,16 +257,19 @@ class PersonResource extends Resource
 
     public static function createPerson(array $data): Person
     {
-        return self::savePerson(new Person(['user_id' => Auth::id()]), $data);
+        return self::savePerson(new Person(ActiveFinancialAccount::context()->recordAttributes()), $data);
     }
 
     public static function savePerson(Person $record, array $data): Person
     {
+        $context = ActiveFinancialAccount::context();
+        if ($record->exists) {
+            $context->assertRecord($record);
+        }
         $categoryIds = isset($data['categories']) ? array_unique($data['categories']) : null;
 
         if (filled($categoryIds)) {
-            $ownedCategoryCount = Category::query()
-                ->where('user_id', $record->user_id)
+            $ownedCategoryCount = $context->records(Category::class)
                 ->whereNull('parent_id')
                 ->whereKey($categoryIds)
                 ->count();
@@ -274,18 +279,21 @@ class PersonResource extends Resource
             }
         }
 
-        if (Auth::user()?->hasAdvancedMode()) {
+        if (ActiveFinancialAccount::hasAdvancedFeatures()) {
             $data['geo_city_id'] = app(GeoCityResolver::class)->resolveForPersistence($data, required: false);
         } else {
             $data['geo_city_id'] = null;
         }
 
-        unset($data['categories'], $data['geo_country_code'], $data['geo_region_id'], $data['user_id']);
+        unset($data['financial_account_id'], $data['categories'], $data['geo_country_code'], $data['geo_region_id'], $data['user_id']);
 
-        return DB::transaction(function () use ($record, $data, $categoryIds): Person {
+        return $context->write(function () use ($context, $record, $data, $categoryIds): Person {
+            if ($record->exists) {
+                $context->assertRecord($record);
+            }
             $record->fill($data)->save();
             if ($categoryIds !== null) {
-                $record->categories()->sync($categoryIds);
+                $context->syncPersonCategories($record, $categoryIds);
             }
 
             return $record;

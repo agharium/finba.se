@@ -122,8 +122,9 @@ it('updates users.locale from preferences without browser detection', function (
 
     $user->update(['geo_city_id' => 1001]);
 
-    Livewire::actingAs($user->fresh())
-        ->test(Profile::class)
+    $this->actingAs($user->fresh());
+
+    Livewire::test(Profile::class)
         ->set('data.locale', 'pt_BR')
         ->set('data.geo_country_code', 'BR')
         ->set('data.geo_region_id', 2021)

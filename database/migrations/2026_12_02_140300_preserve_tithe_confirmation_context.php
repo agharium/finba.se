@@ -19,7 +19,7 @@ return new class extends Migration
 
         if (DB::getDriverName() === 'pgsql') {
             DB::unprepared(<<<'SQL'
-                CREATE FUNCTION finba_guard_category_history() RETURNS trigger LANGUAGE plpgsql AS $$
+                CREATE OR REPLACE FUNCTION finba_guard_category_history() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN
                     IF EXISTS (SELECT 1 FROM transactions WHERE category_id = OLD.id)
                         OR EXISTS (SELECT 1 FROM categories WHERE parent_id = OLD.id) THEN

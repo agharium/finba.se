@@ -24,6 +24,10 @@ php artisan event:clear --ansi >/dev/null 2>&1 || true
 
 php artisan optimize --ansi
 
+if [ "$#" -gt 0 ]; then
+  exec "$@"
+fi
+
 echo "Finba.se ready on 0.0.0.0:${PORT} (GIT_SHA=${GIT_SHA:-unknown} APP_BUILD=${APP_BUILD:-unknown})"
 
 exec frankenphp run --config /etc/caddy/Caddyfile --adapter caddyfile

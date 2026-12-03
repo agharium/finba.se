@@ -1,6 +1,6 @@
 # Changelog
 
-Finba maintains a single changelog source of truth and one canonical presentation.
+Finba maintains a canonical public changelog and a repository release history in [CHANGELOG.md](../CHANGELOG.md).
 
 ## Source of truth
 
@@ -10,7 +10,7 @@ Entries live in:
 resources/data/changelog.php
 ```
 
-The public page reads this file through `App\Services\ChangelogService`. Do not duplicate entries into a second array or markdown document.
+The public page reads this file through `App\Services\ChangelogService`. The root Markdown summarizes verified releases and unreleased repository changes. The PHP data controls what is published in the product.
 
 ## Canonical URL
 

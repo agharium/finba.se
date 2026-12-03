@@ -6,6 +6,9 @@ use App\Enums\TransactionType;
 use App\Filament\Forms\TitheEligibilityFields;
 use App\Filament\Resources\Categories\Pages\ManageCategories;
 use App\Filament\Resources\People\PersonResource;
+use App\Filament\Support\ActiveFinancialAccount;
+use App\Filament\Support\LastFinancialUpdate;
+use App\Filament\Support\SessionResource;
 use App\Models\Category;
 use App\Models\Person;
 use BackedEnum;
@@ -19,17 +22,17 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 
-class CategoryResource extends Resource
+class CategoryResource extends SessionResource
 {
+    protected static bool $isScopedToTenant = false;
+
     protected static ?string $model = Category::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTag;
@@ -47,7 +50,7 @@ class CategoryResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->where('user_id', Auth::id());
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id);
     }
 
     public static function form(Schema $schema): Schema
@@ -81,7 +84,7 @@ class CategoryResource extends Resource
 
                         if ($parentId) {
                             $parentStillValid = Category::query()
-                                ->where('user_id', Auth::id())
+                                ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                                 ->whereKey($parentId)
                                 ->where(function (Builder $query) use ($types) {
                                     foreach ($types as $type) {
@@ -99,7 +102,7 @@ class CategoryResource extends Resource
 
                         if (filled($peopleIds)) {
                             $validPeopleIds = Person::query()
-                                ->where('user_id', Auth::id())
+                                ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                                 ->whereIn('id', $peopleIds)
                                 ->where(function (Builder $query) use ($types) {
                                     foreach ($types as $type) {
@@ -118,7 +121,7 @@ class CategoryResource extends Resource
                     ->required()
                     ->maxLength(255)
                     ->rule(fn (callable $get) => Rule::unique('categories', 'name')
-                        ->where('user_id', Auth::id())
+                        ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                         ->where(fn ($query) => $get('parent_id')
                             ? $query->where('parent_id', $get('parent_id'))
                             : $query->whereNull('parent_id'))),
@@ -129,7 +132,7 @@ class CategoryResource extends Resource
                         name: 'parent',
                         titleAttribute: 'name',
                         modifyQueryUsing: function (Builder $query, callable $get, ?Category $record): Builder {
-                            $query->where('user_id', Auth::id());
+                            $query->where('financial_account_id', ActiveFinancialAccount::context()->account->id);
 
                             if (filled($get('types'))) {
                                 $query->where(function (Builder $query) use ($get) {
@@ -155,7 +158,7 @@ class CategoryResource extends Resource
                     ->preload()
                     ->nullable()
                     ->disabled(fn (?Category $record): bool => ! Category::query()
-                        ->where('user_id', Auth::id())
+                        ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                         ->when(
                             $record,
                             fn (Builder $query) => $query->whereNotIn('id', [
@@ -165,7 +168,7 @@ class CategoryResource extends Resource
                         )
                         ->exists())
                     ->helperText(fn (?Category $record): ?string => ! Category::query()
-                        ->where('user_id', Auth::id())
+                        ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                         ->when(
                             $record,
                             fn (Builder $query) => $query->whereNotIn('id', [
@@ -184,7 +187,7 @@ class CategoryResource extends Resource
                             name: 'people',
                             titleAttribute: 'name',
                             modifyQueryUsing: fn (Builder $query, callable $get) => $query
-                                ->where('people.user_id', Auth::id())
+                                ->where('people.financial_account_id', ActiveFinancialAccount::context()->account->id)
                                 ->when(
                                     filled($get('types')),
                                     fn (Builder $query) => $query->where(function (Builder $query) use ($get) {
@@ -195,12 +198,14 @@ class CategoryResource extends Resource
                                 )
                                 ->orderBy('people.name'),
                         )
+                        ->saveRelationshipsUsing(fn (Category $record, ?array $state) => ActiveFinancialAccount::context()
+                            ->syncCategoryPeople($record, $state ?? []))
                         ->multiple()
                         ->searchable()
                         ->preload()
                         ->native(false)
                         ->disabled(fn (callable $get): bool => blank($get('types')) || filled($get('parent_id')))
-                        ->visible(fn (): bool => (bool) Auth::user()?->hasAdvancedMode())
+                        ->visible(fn (): bool => ActiveFinancialAccount::hasAdvancedFeatures())
                         ->helperText(fn (callable $get): string => filled($get('parent_id'))
                             ? 'Subcategorias não podem ser vinculadas diretamente a pessoas. Vincule a categoria pai.'
                             : 'Quando esta categoria for usada em uma transação, estas pessoas estarão relacionadas a ela.'),
@@ -280,11 +285,19 @@ class CategoryResource extends Resource
                 //
             ])
             ->recordActions([
-                ViewAction::make(),
-                EditAction::make(),
+                ViewAction::make()->tap(LastFinancialUpdate::apply(...)),
+                EditAction::make()->tap(LastFinancialUpdate::apply(...))->using(fn (Category $record, array $data): Category => ActiveFinancialAccount::context()->updateRecord($record, $data)),
                 Action::make('archive')->label('Arquivar')->requiresConfirmation()
                     ->visible(fn (Category $record): bool => $record->archived_at === null)
-                    ->action(fn (Category $record): bool => $record->archive()),
+                    ->action(function (Category $record): bool {
+                        $context = ActiveFinancialAccount::context();
+
+                        return $context->write(function () use ($context, $record): bool {
+                            $context->assertRecord($record);
+
+                            return $record->archive();
+                        });
+                    }),
                 DeleteAction::make()
                     ->requiresConfirmation()
                     ->modalHeading('Excluir categoria')

@@ -18,7 +18,7 @@ Finba.se is a personal finance application built with Laravel and Filament. It i
 - Resend for email
 - Private file storage via Laravel disk `finba` (S3-compatible Supabase Storage) in production; `local` in development
 
-Cloud Run containers are ephemeral. Sessions and cache use the `database` driver. Production queues use `sync` for the beta. Migrations run through the Cloud Run Job `finba-migrate`, never on web instance boot. Application logs go to stderr. Health check: `GET /up`.
+The Cloud Run deployment documented in this repository uses ephemeral containers and database-backed sessions and cache. The Coolify release target uses private Redis for sessions, cache and locks. Queue dispatch remains synchronous until the Redis worker passes production validation. Migrations run through the Cloud Run Job `finba-migrate`, never on web instance boot. Application logs go to stderr. Health check: `GET /up`.
 
 Related operational docs: [deployment.md](deployment.md), [storage.md](storage.md), [pwa.md](pwa.md), [geo.md](geo.md).
 
@@ -202,4 +202,80 @@ A migration `2026_12_02_140300_preserve_tithe_confirmation_context` vem após `1
 
 Para reconciliar legados, inventoríe elegibilidades nulas e finalidades antigas por conta e competência. Revise os lançamentos com o titular, registre escolhas explícitas de elegibilidade e configure associações atuais após validar seu efeito retroativo. Movimentações sem revisão continuam nulas e o painel sinaliza sua presença. Nenhuma conclusão histórica é inferida automaticamente.
 
-O escopo atual continua sendo `user_id`. Em contas compartilhadas futuras, a configuração e as classificações devem migrar para um proprietário financeiro explícito. A autorização de edição exige policy no backend consultando o papel de master no vínculo com a conta. A transição deve separar o ator de auditoria do escopo financeiro, sem usar o papel como atributo global do usuário.
+O escopo é `financial_account_id`. Configurações e classificações seguem a conta ativa. A edição de configurações exige o papel MASTER na participação vigente, e a autoria registra a identidade individual do ator.
+
+## Propriedade financeira por conta
+
+`FinancialAccount` é a proprietária de categorias, pessoas, movimentações, empréstimos, compromissos, grupos de parcelamento, recorrências e cálculos de dízimo. Os relacionamentos financeiros exigem a mesma `financial_account_id`. A conta é imutável após a criação. A tabela de participações liga cada identidade à conta com papel MASTER ou MEMBER.
+
+A camada de entrada fornece `FinancialAccountContext` com um ator e uma conta. Os serviços financeiros requerem esse contexto ao ler ou modificar registros. O painel usa URLs limpas e resolve a conta financeira por sessão. O seletor, construído com componentes do Filament, lista apenas participações vigentes. A página **Contas financeiras** administra a conta ativa e seleciona contas recém-criadas.
+
+As escritas que alteram saldos, compromissos, reservas ou configurações bloqueiam a conta na transação e revalidam a participação. A remoção de um membro usa o mesmo bloqueio. Eventos de fechamento mantêm ator e chave de requisição e usam escopo por conta e ator. `completed_by` e `confirmed_by` preservam a identidade da pessoa que executou a ação. A consulta de indicadores usa um único snapshot no PostgreSQL, e o calendário financeiro pertence à conta.
+
+Configurações de contribuições e contas a receber ficam em `financial_accounts.settings` e exigem MASTER para alterações. O onboarding e o perfil mantêm preferências individuais no usuário e passam explicitamente a conta ativa para qualquer configuração financeira autorizada.
+
+### Seleção e autorização no painel
+
+A seleção usa, nesta ordem, a conta autorizada da sessão, a última conta autorizada da preferência pessoal e a conta pessoal. Apenas uma navegação GET pode inicializar ou recuperar a seleção. A troca usa um POST autenticado com CSRF, salva a preferência e recarrega a página. As URLs e os redirecionamentos saem das classes-base de páginas e Resources, sem parâmetros de tenant.
+
+Na versão instalada do Filament 5, `tenantDomain()` com domínio fixo permite rotas sem segmento de tenant, mas o seletor nativo e os geradores de links continuam passando o tenant à URL. O painel usa hospedagem em mais de um host e segue com seleção própria. `Filament::getTenant()` continua disponível, e `ActiveFinancialAccount` deriva o contexto financeiro autorizado da seleção validada. A camada de domínio, os escopos explícitos dos Resources e os relacionamentos seguem pelo identificador da conta. [Proposta comunitária avaliada](https://gist.github.com/eduilson/c0ad57e5c96b6505d643c665e1103d92)
+
+A cada troca, a sessão recebe uma nova geração. O Livewire inclui conta e geração nos metadados do snapshot protegido por checksum. A revalidação verifica tanto a participação vigente quanto a correspondência do snapshot com a sessão antes de hidratar os dados e executar ações. Isso invalida modais antigas e também snapshots da primeira visita em uma troca A → B → A. Uma operação inválida retorna 409 e pede recarga. O servidor não resolve uma conta alternativa durante a operação. O painel usa navegação completa, respostas financeiras privadas sem cache e bloqueio de sessão em um cache que suporte locks distribuídos.
+
+Os serviços mantêm autorização, escopo e locks próprios. Comandos e a futura API podem receber um contexto explícito sem depender da sessão do Filament.
+
+| Operação na conta ativa | MASTER | MEMBER | Sem participação |
+|---|---|---|---|
+| Operações financeiras disponíveis no painel e consulta de indicadores | Sim | Sim | Não |
+| Consultar participantes e configurações vigentes | Sim | Sim | Não |
+| Alterar configurações financeiras, emitir/revogar convites ou remover MEMBER | Sim | Não | Não |
+| Remover MASTER | Não | Não | Não |
+
+O convite continua exigindo identidade verificada e é aceito por POST. A aceitação redireciona para a página de participantes da conta convidante. A remoção revoga imediatamente novas requisições, e os serviços revalidam a participação quando uma gravação adquire o bloqueio da conta.
+
+As telas existentes são categorias, pessoas, movimentações e contas a receber, além do painel e dos fluxos incorporados de empréstimos, pagamentos, compromissos, parcelamentos e contribuições. As recorrências têm operações no domínio e não têm Resource independente nesta versão. A busca global continua desativada. Não há ações de importação ou exportação financeira instaladas no painel.
+
+### Migração e compatibilidade
+
+| Migration | Efeito |
+|---|---|
+| `150000` | Cria contas e participações e provisiona uma conta pessoal por usuário. |
+| `150100` | Valida vínculos legados e preenche os identificadores de conta. |
+| `150200` | Cria os convites com hash, expiração, revogação e autoria. |
+| `150300` | Completa o backfill e protege a propriedade e os relacionamentos entre contas. |
+| `150400` | Move configurações financeiras remanescentes, aplica unicidade de categorias por conta e vincula eventos e chaves de requisição à conta do cálculo. |
+| `150500` | Adiciona a auditoria de última alteração. |
+| `150600` | Impede a exclusão em cascata de registros financeiros pelas FKs legadas de usuário. |
+
+As colunas financeiras legadas `user_id` permanecem por compatibilidade estrutural com as tabelas publicadas. Em gravações novas, recebem o ator para satisfazer as FKs e a nulabilidade históricas. O mesmo vale para `category_person.user_id`. Em dados anteriores à migração, o valor identifica o proprietário anterior. Conservar esses valores preserva o vínculo histórico sem reinterpretá-lo como autoria. A migration `150600` troca as FKs legadas para exclusão restrita em PostgreSQL e acrescenta guarda equivalente no SQLite. A autoria histórica continua disponível nos campos próprios de auditoria. Os modelos financeiros leem propriedade apenas por `financial_account_id`.
+
+O rollback após `150400` exige reconciliação. Configurações foram removidas do JSON pessoal, e a mesma chave de requisição pode existir em contas distintas. Um rollback de código deve usar uma cópia com esquema e dados compatíveis ou restaurar backup. Compartilhamentos e escritas posteriores ao backup precisam de tratamento explícito.
+
+### Auditoria de identidade residual
+
+| Ocorrência | Finalidade |
+|---|---|
+| `financial_account_memberships.user_id`, policies, convites e `personal_user_id` | Identidade participante, controle de acesso e resolução explícita da conta pessoal nos pontos de entrada. |
+| `user_id` nas oito entidades financeiras e em `category_person` | Compatibilidade de gravação, preenchimento por ator e dados históricos. O filtro das relações do usuário usa o identificador da conta pessoal. |
+| `actor_id`, `completed_by`, `confirmed_by`, `invited_by`, `accepted_by` | Autoria, auditoria e idempotência de operações. |
+| `user_id` em sessões, feedback e provedores de autenticação | Identidade pessoal fora do domínio financeiro. |
+| `auth()->id()` no perfil | Exclusão da própria identidade em validações de unicidade de e-mail e nome de usuário. |
+| `Auth::user()`, `auth()->user()` e equivalentes | Obtenção do ator nos pontos de entrada, apresentação e fluxos de identidade, incluindo idioma, preferências e notificações. |
+
+Migrations históricas e fixtures mantêm referências a `user_id` para reproduzir a estrutura anterior. O comando `finance:contributions {account} {actor} {month}` usa conta e ator explícitos e revalida participação. O repositório não tem um job financeiro ou um agendamento ativo de recorrência. A configuração e edição das recorrências usam o contexto por conta.
+
+### Autoria da última alteração
+
+A migration `150500` adiciona `updated_by` anulável às contas, participações, convites, oito entidades financeiras e relações, classificações, logs, reservas, entregas e eventos dependentes. A FK referencia `users.id` com exclusão restrita. O preenchimento inicial preserva a autoria desconhecida como nula. Remover uma participação não modifica a referência ao usuário.
+
+Após validar a participação, `FinancialAccountContext::write()` disponibiliza o ator somente no escopo da gravação. Os gatilhos atribuem o ator registrado e o horário da alteração no mesmo comando do banco. Também cobrem Query Builder, pivôs, cancelamentos e alocações, preservando o ator e o horário em atualizações que não mudam a linha. As operações de criação de conta ou aceite de convite registram o ator após a autorização correspondente. Uma gravação sem escopo humano recebe autoria nula. Uma rotina executada em linha dentro de uma operação humana pode usar `FinancialWriteAudit::asSystem()` para explicitar a separação.
+
+`updatedBy()` projeta apenas identificador e nome. Em contas com pelo menos dois participantes vigentes, o componente `LastFinancialUpdate` lê o registro persistido ao renderizar o rodapé de edição e visualização. A contagem considera apenas participações e ignora convites. Na próxima renderização após o aceite ou a remoção, o rodapé reflete a composição atual. O registro no banco continua independente da exibição. O horário segue o fuso do usuário ou da aplicação, e a ausência de um nome resolve para Sistema. As listas não carregam autoria por linha. As associações têm auditoria própria, portanto uma alteração restrita ao vínculo atualiza a linha do vínculo.
+
+O PostgreSQL é o banco de produção e a autoria usa uma variável local à transação. Os gatilhos SQLite leem o escopo por funções registradas na conexão da aplicação. Comandos SQL diretos no SQLite precisam abrir essa conexão para gravar nas tabelas auditadas.
+
+### Sessões e locks com Redis
+
+A configuração Redis usa quatro conexões lógicas independentes no mesmo servidor privado. Cache usa DB 1, sessões DB 2, locks DB 3 e filas DB 4. Os números podem ser ajustados por ambiente, e a aplicação recusa sobreposição. A limpeza do cache afeta o banco lógico inteiro, portanto cada ambiente precisa de sua própria instância ou bancos exclusivos. Um prefixo não protege as chaves contra a limpeza do banco lógico.
+
+Todas as instâncias que atendem a mesma sessão compartilham a chave Laravel, o backend de sessões e o armazenamento de locks. O middleware Laravel serializa as requisições da mesma sessão, incluindo a troca de conta e as ações Livewire. O snapshot continua vinculado à geração da seleção e a autorização financeira continua sendo verificada no PostgreSQL. Nenhum resultado financeiro foi introduzido no cache. E-mail de convite e fluxos financeiros continuam síncronos.

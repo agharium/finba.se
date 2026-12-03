@@ -5,29 +5,25 @@ namespace App\Support;
 use App\Enums\TransactionType;
 use App\Filament\Resources\Transactions\TransactionResource;
 use App\Models\Transaction;
+use App\Services\FinancialAccountContext;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Auth;
 
 class DashboardMetrics
 {
     public function __construct(
-        private readonly string $userId,
+        private readonly FinancialAccountContext $context,
         private readonly Carbon $month,
     ) {}
-
-    public static function forCurrentUser(?Carbon $month = null): self
-    {
-        return new self((string) Auth::id(), $month ?? now());
-    }
 
     /**
      * @return array{income: float, expense: float, balance: float}
      */
     public function monthlyTotals(): array
     {
-        $totals = Transaction::query()
-            ->where('user_id', $this->userId)
+        $this->context->authorize();
+
+        $totals = $this->context->records(Transaction::class)
             ->whereYear('date', $this->month->year)
             ->whereMonth('date', $this->month->month)
             ->selectRaw("COALESCE(SUM(CASE WHEN type = 'INCOME' THEN amount ELSE 0 END), 0) as income")
@@ -49,8 +45,9 @@ class DashboardMetrics
      */
     public function recentTransactions(int $limit = 3): Collection
     {
-        return Transaction::query()
-            ->where('user_id', $this->userId)
+        $this->context->authorize();
+
+        return $this->context->records(Transaction::class)
             ->whereYear('date', $this->month->year)
             ->whereMonth('date', $this->month->month)
             ->with(['category.parent', 'installmentGroup'])
@@ -65,8 +62,9 @@ class DashboardMetrics
      */
     public function topExpenseCategories(int $limit = 5): Collection
     {
-        return Transaction::query()
-            ->where('transactions.user_id', $this->userId)
+        $this->context->authorize();
+
+        return $this->context->records(Transaction::class)
             ->where('transactions.type', TransactionType::EXPENSE->value)
             ->whereYear('transactions.date', $this->month->year)
             ->whereMonth('transactions.date', $this->month->month)
@@ -90,10 +88,11 @@ class DashboardMetrics
     /**
      * @return array<int, string>
      */
-    public static function availableYearOptions(): array
+    public static function availableYearOptions(FinancialAccountContext $context): array
     {
-        $years = Transaction::query()
-            ->where('user_id', Auth::id())
+        $context->authorize();
+
+        $years = $context->records(Transaction::class)
             ->whereNotNull('date')
             ->pluck('date')
             ->map(fn ($date): int => Carbon::parse($date)->year)
@@ -115,12 +114,13 @@ class DashboardMetrics
     /**
      * @return array<int, string>
      */
-    public static function availableMonthOptions(null|int|string $year = null): array
+    public static function availableMonthOptions(FinancialAccountContext $context, null|int|string $year = null): array
     {
+        $context->authorize();
+
         $year = filled($year) ? (int) $year : now()->year;
 
-        $months = Transaction::query()
-            ->where('user_id', Auth::id())
+        $months = $context->records(Transaction::class)
             ->whereNotNull('date')
             ->whereYear('date', $year)
             ->pluck('date')

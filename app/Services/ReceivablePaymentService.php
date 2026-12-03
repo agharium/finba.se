@@ -21,9 +21,9 @@ class ReceivablePaymentService
     /**
      * @param  array<string, mixed>  $data
      */
-    public function supports(User $user, array $data): bool
+    public function supports(FinancialAccountContext $context, array $data): bool
     {
-        if (! $user->usesAccountsReceivable()) {
+        if (! $context->usesAccountsReceivable()) {
             return false;
         }
 
@@ -40,7 +40,7 @@ class ReceivablePaymentService
         }
 
         $loan = Loan::query()
-            ->where('user_id', $user->id)
+            ->where('financial_account_id', $context->account->id)
             ->find($data['loan_id']);
 
         return $loan?->type === LoanType::RECEIVABLE;
@@ -49,7 +49,7 @@ class ReceivablePaymentService
     /**
      * @param  array<string, mixed>  $formData
      */
-    public function registerPayment(User $user, Loan $loan, array $formData): Transaction
+    public function registerPayment(FinancialAccountContext $context, Loan $loan, array $formData): Transaction
     {
         $payload = [
             'type' => TransactionType::INCOME->value,
@@ -60,24 +60,24 @@ class ReceivablePaymentService
             'loan_id' => $loan->id,
             'status' => 'PAID',
             'date' => $formData['date'],
-            'user_id' => $user->id,
+            ...$context->recordAttributes(),
         ];
 
         return $this->create(
-            $user,
+            $context,
             $payload,
             app(TransactionService::class)->prepareAttributes($payload),
         );
     }
 
-    public function paidAmountFor(Loan $loan): string
+    public function paidAmountFor(FinancialAccountContext $context, Loan $loan): string
     {
-        return $this->paidAmount($loan);
+        return $this->paidAmount($context, $loan);
     }
 
-    public function remainingBalanceFor(Loan $loan): string
+    public function remainingBalanceFor(FinancialAccountContext $context, Loan $loan): string
     {
-        return $this->remainingBalance($loan);
+        return $this->remainingBalance($context, $loan);
     }
 
     public function formatMoney(float|string|null $amount, ?User $user = null): string
@@ -92,15 +92,15 @@ class ReceivablePaymentService
      *     remaining: string,
      * }
      */
-    public function summaryFor(Loan $loan): array
+    public function summaryFor(FinancialAccountContext $context, Loan $loan): array
     {
-        $paid = $this->paidAmountFor($loan);
-        $user = $loan->user;
+        $paid = $this->paidAmountFor($context, $loan);
+        $user = $context->actor;
 
         return [
             'original' => $this->formatMoney($loan->original_amount, $user),
             'received' => $this->formatMoney($paid, $user),
-            'remaining' => $this->formatMoney($this->remainingBalanceFor($loan), $user),
+            'remaining' => $this->formatMoney($this->remainingBalanceFor($context, $loan), $user),
         ];
     }
 
@@ -108,32 +108,34 @@ class ReceivablePaymentService
      * @param  array<string, mixed>  $data  Normalized form data.
      * @param  array<string, mixed>  $attributes  Persistable transaction attributes.
      */
-    public function create(User $user, array $data, array $attributes): Transaction
+    public function create(FinancialAccountContext $context, array $data, array $attributes): Transaction
     {
-        $loan = $this->resolveReceivableLoan($user, $data);
+        return $context->write(function () use ($context, $data, $attributes): Transaction {
+            $loan = $this->resolveReceivableLoan($context, $data);
 
-        $amount = (float) ($data['amount'] ?? 0);
+            $amount = (float) ($data['amount'] ?? 0);
 
-        if ($amount <= 0) {
-            throw ReceivablePaymentException::amountRequired();
-        }
+            if ($amount <= 0) {
+                throw ReceivablePaymentException::amountRequired();
+            }
 
-        $this->assertPaymentWithinBalance($loan, $amount);
+            $this->assertPaymentWithinBalance($context, $loan, $amount);
 
-        $transaction = Transaction::query()->create($attributes);
+            $transaction = Transaction::query()->create([...$attributes, 'loan_id' => $loan->id, ...$context->recordAttributes()]);
 
-        $this->balanceService->closeIfFullyPaid($loan);
+            $this->balanceService->closeIfFullyPaid($context, $loan);
 
-        return $transaction;
+            return $transaction;
+        });
     }
 
     /**
      * @param  array<string, mixed>  $data
      */
-    private function resolveReceivableLoan(User $user, array $data): Loan
+    private function resolveReceivableLoan(FinancialAccountContext $context, array $data): Loan
     {
         $loan = Loan::query()
-            ->where('user_id', $user->id)
+            ->where('financial_account_id', $context->account->id)
             ->find($data['loan_id'] ?? null);
 
         if ($loan === null) {
@@ -151,23 +153,23 @@ class ReceivablePaymentService
         return $loan;
     }
 
-    private function assertPaymentWithinBalance(Loan $loan, float $amount): void
+    private function assertPaymentWithinBalance(FinancialAccountContext $context, Loan $loan, float $amount): void
     {
-        $remaining = $this->remainingBalance($loan);
+        $remaining = $this->remainingBalance($context, $loan);
 
         if (bccomp($this->formatAmount($amount), $remaining, 2) === 1) {
             throw ReceivablePaymentException::overpayment();
         }
     }
 
-    private function paidAmount(Loan $loan): string
+    private function paidAmount(FinancialAccountContext $context, Loan $loan): string
     {
-        return $this->balanceService->repaidAmount($loan);
+        return $this->balanceService->repaidAmount($context, $loan);
     }
 
-    private function remainingBalance(Loan $loan): string
+    private function remainingBalance(FinancialAccountContext $context, Loan $loan): string
     {
-        return $this->balanceService->remainingBalance($loan);
+        return $this->balanceService->remainingBalance($context, $loan);
     }
 
     private function formatAmount(float|string|null $amount): string

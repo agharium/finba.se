@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Enums\TransactionType;
 use App\Models\Transaction;
-use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -12,11 +11,12 @@ class TitheBase
 {
     public function __construct(private ContributionClassification $classification) {}
 
-    public function realized(User $user, CarbonInterface $start, ?CarbonInterface $end = null, ?CarbonInterface $asOf = null): Builder
+    public function realized(FinancialAccountContext $context, CarbonInterface $start, ?CarbonInterface $end = null, ?CarbonInterface $asOf = null): Builder
     {
-        $asOf ??= now($user->timezone ?: config('app.timezone'));
+        $context->authorize();
+        $asOf ??= now($context->timezone());
 
-        return Transaction::query()->where('user_id', $user->id)
+        return $context->records(Transaction::class)
             ->where('status', 'PAID')->whereNull('deleted_at')
             ->where('date', '>=', $start->toDateString())
             ->when($end, fn (Builder $query) => $query->where('date', '<=', $end->toDateString()))
@@ -35,11 +35,11 @@ class TitheBase
         return $transaction->tithe_eligible === true && $this->contribution($transaction, $classifications) === null;
     }
 
-    public function available(User $user, CarbonInterface $start, CarbonInterface $end): Builder
+    public function available(FinancialAccountContext $context, CarbonInterface $start, CarbonInterface $end): Builder
     {
-        $excluded = array_keys($this->classification->effectiveFor($user));
+        $excluded = array_keys($this->classification->effectiveFor($context));
 
-        return $this->realized($user, $start, $end)
+        return $this->realized($context, $start, $end)
             ->where('tithe_eligible', true)->whereDoesntHave('activeTitheReservations')->whereDoesntHave('activeTitheDeliveries')
             ->where(fn (Builder $query) => $query->where('type', 'INCOME')->orWhereNull('category_id')->orWhereNotIn('category_id', $excluded));
     }

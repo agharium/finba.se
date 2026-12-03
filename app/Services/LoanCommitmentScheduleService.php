@@ -10,7 +10,6 @@ use App\Models\Loan;
 use App\Support\InstallmentDistributor;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 class LoanCommitmentScheduleService
 {
@@ -21,6 +20,7 @@ class LoanCommitmentScheduleService
      * @return Collection<int, Commitment>
      */
     public function generate(
+        FinancialAccountContext $context,
         Loan $loan,
         int $installmentsCount,
         Carbon|string $firstDueDate,
@@ -40,7 +40,8 @@ class LoanCommitmentScheduleService
             $dates = InstallmentDistributor::generateDates($firstDueDate, $installmentsCount);
         }
 
-        return DB::transaction(function () use ($loan, $amounts, $dates): Collection {
+        return $context->write(function () use ($context, $loan, $amounts, $dates): Collection {
+            $context->assertRecord($loan);
             $commitments = collect();
 
             foreach ($amounts as $index => $amount) {
@@ -48,7 +49,7 @@ class LoanCommitmentScheduleService
                 $dueDate = $dates[$index];
 
                 $commitments->push(Commitment::query()->create([
-                    'user_id' => $loan->user_id,
+                    ...$context->recordAttributes(),
                     'person_id' => $loan->person_id,
                     'loan_id' => $loan->id,
                     'title' => $this->defaultTitle($loan, $sequence),

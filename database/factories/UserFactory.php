@@ -21,6 +21,29 @@ class UserFactory extends Factory
      *
      * @return array<string, mixed>
      */
+    public function configure(): static
+    {
+        return $this->afterCreating(function (User $user): void {
+            $settings = $user->settings ?? [];
+            if (! array_intersect(['tither', 'contributions', 'accounts_receivable'], array_keys($settings))) {
+                return;
+            }
+
+            $account = $user->personalFinancialAccount();
+            $legacy = (bool) ($settings['tither'] ?? false);
+            $account->update(['settings' => [
+                ...$account->settings,
+                'contributions' => array_replace(array_fill_keys(
+                    ['enabled', 'tithes', 'offerings', 'firstfruits', 'offering_goal'], $legacy,
+                ), $settings['contributions'] ?? []),
+                'accounts_receivable' => (bool) ($settings['accounts_receivable'] ?? false),
+            ]]);
+
+            unset($settings['tither'], $settings['contributions'], $settings['accounts_receivable']);
+            $user->update(['settings' => $settings]);
+        });
+    }
+
     public function definition(): array
     {
         return [

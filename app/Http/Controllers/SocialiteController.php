@@ -10,16 +10,17 @@ class SocialiteController extends Controller
 {
     public function redirect(string $provider)
     {
-        return Socialite::driver($provider)
-            ->stateless()
-            ->redirect();
+        abort_unless($provider === 'google', 404);
+
+        return Socialite::driver($provider)->redirect();
     }
 
     public function callback(string $provider)
     {
-        $socialUser = Socialite::driver($provider)
-            ->stateless()
-            ->user();
+        abort_unless($provider === 'google', 404);
+
+        $socialUser = Socialite::driver($provider)->user();
+        abort_unless($socialUser->getEmail() && ($socialUser->user['verified_email'] ?? false) === true, 403);
 
         $user = User::firstWhere('email', $socialUser->getEmail());
 

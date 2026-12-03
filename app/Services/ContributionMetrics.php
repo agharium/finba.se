@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Enums\TransactionType;
 use App\Models\TitheCalculation;
-use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -12,28 +11,29 @@ class ContributionMetrics
 {
     public function __construct(private ContributionClassification $classification, private FirstfruitsService $firstfruits, private TitheBase $titheBase) {}
 
-    public function forMonth(User $user, CarbonInterface $month, ?CarbonInterface $asOf = null): array
+    public function forMonth(FinancialAccountContext $context, CarbonInterface $month, ?CarbonInterface $asOf = null): array
     {
-        return DB::transaction(function () use ($user, $month, $asOf): array {
+        return DB::transaction(function () use ($context, $month, $asOf): array {
             if (DB::getDriverName() === 'pgsql' && DB::transactionLevel() === 1) {
                 DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
             }
 
-            return $this->readMonth($user, $month, $asOf);
+            return $this->readMonth($context, $month, $asOf);
         });
     }
 
-    private function readMonth(User $user, CarbonInterface $month, ?CarbonInterface $asOf): array
+    private function readMonth(FinancialAccountContext $context, CarbonInterface $month, ?CarbonInterface $asOf): array
     {
+        $context->authorize();
         $start = $month->avoidMutation()->startOfMonth();
         $end = $start->avoidMutation()->endOfMonth();
-        $asOf ??= now($user->timezone ?: config('app.timezone'));
-        $classes = $this->classification->effectiveFor($user);
+        $asOf ??= now($context->timezone());
+        $classes = $this->classification->effectiveFor($context);
         $income = $expenses = $pendingIncome = $pendingExpenses = $availableIncome = $availableExpenses = '0.00';
         $unreconciled = 0;
         $delivered = ['TITHE' => '0.00', 'OFFERING' => '0.00', 'FIRSTFRUITS' => '0.00'];
 
-        $transactions = $this->titheBase->realized($user, $start, $end, $asOf)
+        $transactions = $this->titheBase->realized($context, $start, $end, $asOf)
             ->withExists(['completedTitheCalculations', 'activeTitheReservations', 'activeTitheDeliveries'])->lazyById(1000);
 
         foreach ($transactions as $transaction) {
@@ -64,7 +64,7 @@ class ContributionMetrics
         $base = bcsub($income, $expenses, 2);
         $pendingBase = bcsub($pendingIncome, $pendingExpenses, 2);
         $availableBase = bcsub($availableIncome, $availableExpenses, 2);
-        $calculations = TitheCalculation::query()->where('user_id', $user->id)->whereNotNull('state')
+        $calculations = $context->records(TitheCalculation::class)->whereNotNull('state')
             ->whereDate('period_start', $start->toDateString())->withAppliedDeliveries()->latest()->get();
         $openBalance = $snapshotBase = '0.00';
         foreach ($calculations->where('state', 'OPEN') as $calculation) {
@@ -72,7 +72,7 @@ class ContributionMetrics
             $openBalance = bcadd($openBalance, $calculation->remaining(), 2);
         }
         $due = $this->titheBase->due($base);
-        $settings = ContributionSettings::for($user);
+        $settings = ContributionSettings::for($context->account->fresh());
         $goal = $settings['offerings'] && $settings['offering_goal'] ? $due : null;
 
         return [

@@ -4,23 +4,16 @@ use Filament\Facades\Filament;
 use Filament\Support\Facades\FilamentView;
 use Illuminate\Support\Facades\Config;
 
-it('excludes google oauth routes from filament spa navigation', function () {
-    $exceptions = Filament::getPanel('admin')->getSpaUrlExceptions();
+it('keeps google oauth and account navigation on full page loads', function () {
+    $panel = Filament::getPanel('admin');
+    expect($panel->hasSpaMode())->toBeFalse()->and($panel->hasSpaPrefetching())->toBeFalse();
 
-    expect($exceptions)
-        ->toContain(url('/auth/google/redirect'))
-        ->toContain(url('/auth/google/callback'))
-        ->toContain('*/auth/google/redirect')
-        ->toContain('*/auth/google/callback');
-
-    // Mirror panel SPA settings into the view manager (as Filament does when serving the panel).
-    FilamentView::spa(true, hasPrefetching: true);
-    FilamentView::spaUrlExceptions($exceptions);
+    FilamentView::spa($panel->hasSpaMode(), hasPrefetching: $panel->hasSpaPrefetching());
 
     expect(FilamentView::hasSpaMode(url('/auth/google/redirect')))->toBeFalse()
         ->and(FilamentView::hasSpaMode(url('/auth/google/callback')))->toBeFalse()
         ->and(FilamentView::hasSpaMode('https://app.finba.se/auth/google/redirect'))->toBeFalse()
-        ->and(FilamentView::hasSpaMode(url('/login')))->toBeTrue();
+        ->and(FilamentView::hasSpaMode(url('/login')))->toBeFalse();
 });
 
 it('renders the google login link for full browser navigation', function () {

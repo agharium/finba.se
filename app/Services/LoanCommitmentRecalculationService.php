@@ -6,7 +6,6 @@ use App\Models\Commitment;
 use App\Models\Loan;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Explicit policy for renegotiating future Loan Commitments after extra payments.
@@ -32,20 +31,23 @@ class LoanCommitmentRecalculationService
      * @return Collection<int, Commitment>
      */
     public function redistributeRemainingEvenly(
+        FinancialAccountContext $context,
         Loan $loan,
         int $installmentsCount,
         Carbon|string $firstDueDate,
     ): Collection {
-        $remaining = $this->balanceService->remainingBalance($loan);
+        return $context->write(function () use ($context, $loan, $installmentsCount, $firstDueDate): Collection {
+            $context->assertRecord($loan);
+            $loan->refresh();
+            $remaining = $this->balanceService->remainingBalance($context, $loan);
+            if (bccomp($remaining, '0.00', 2) !== 1) {
+                return collect();
+            }
 
-        if (bccomp($remaining, '0.00', 2) !== 1) {
-            return collect();
-        }
-
-        return DB::transaction(function () use ($loan, $installmentsCount, $firstDueDate, $remaining): Collection {
             $this->softDeleteUnsatisfiedCommitments($loan);
 
             return $this->scheduleService->generate(
+                $context,
                 $loan,
                 $installmentsCount,
                 $firstDueDate,

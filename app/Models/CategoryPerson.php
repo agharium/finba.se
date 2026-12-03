@@ -2,19 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\TracksUpdatedBy;
 use Illuminate\Database\Eloquent\Relations\Pivot;
-use Illuminate\Support\Facades\Auth;
 
 class CategoryPerson extends Pivot
 {
+    use TracksUpdatedBy;
+
     protected $table = 'category_person';
 
     public $incrementing = false;
-
-    protected static function booted(): void
-    {
-        static::creating(function (CategoryPerson $pivot): void {
-            $pivot->user_id ??= Auth::id();
-        });
-    }
 }

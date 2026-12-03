@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Forms\UserPreferenceFormFields;
+use App\Filament\Support\ActiveFinancialAccount;
 use App\Filament\Widgets\MonthlyKpiWidget;
 use App\Filament\Widgets\RecentTransactionsWidget;
 use App\Filament\Widgets\TitheSummaryWidget;
@@ -62,7 +63,7 @@ class Dashboard extends BaseDashboard
                 ->action(function (): void {
                     $this->onboardingSkippedThisVisit = true;
                 }))
-            ->fillForm(fn (UserPreferencesService $preferences): array => $preferences->defaultFormState(auth()->user()))
+            ->fillForm(fn (UserPreferencesService $preferences): array => $preferences->defaultFormState(ActiveFinancialAccount::context()))
             ->steps([
                 Step::make('Localização e idioma')
                     ->description('Defina idioma, estado e cidade para personalizar o app.')
@@ -96,7 +97,7 @@ class Dashboard extends BaseDashboard
             ->action(function (Action $action, UserPreferencesService $preferences): void {
                 $user = auth()->user();
 
-                $preferences->completeOnboarding($user, $action->getData());
+                $preferences->completeOnboarding(ActiveFinancialAccount::context(), $action->getData());
 
                 auth()->setUser($user->fresh());
 
@@ -131,7 +132,7 @@ class Dashboard extends BaseDashboard
             ->components([
                 Select::make('year')
                     ->label('Ano')
-                    ->options(fn (): array => DashboardMetrics::availableYearOptions())
+                    ->options(fn (): array => DashboardMetrics::availableYearOptions(ActiveFinancialAccount::context()))
                     ->default(now()->year)
                     ->selectablePlaceholder(false)
                     ->native(false)
@@ -139,7 +140,7 @@ class Dashboard extends BaseDashboard
 
                 Select::make('month')
                     ->label('Mês')
-                    ->options(fn (): array => DashboardMetrics::availableMonthOptions(
+                    ->options(fn (): array => DashboardMetrics::availableMonthOptions(ActiveFinancialAccount::context(),
                         $this->filters['year'] ?? now()->year,
                     ))
                     ->default(now()->month)

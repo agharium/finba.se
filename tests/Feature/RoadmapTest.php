@@ -21,8 +21,8 @@ function roadmapUser(): User
 }
 
 it('allows authenticated users to access roadmap', function () {
-    Livewire::actingAs(roadmapUser())
-        ->test(Roadmap::class)
+    $this->actingAs(roadmapUser());
+    Livewire::test(Roadmap::class)
         ->assertSuccessful()
         ->assertSee('Roadmap')
         ->assertSee('Organização financeira')
@@ -30,12 +30,12 @@ it('allows authenticated users to access roadmap', function () {
 });
 
 it('denies guests access to roadmap', function () {
-    $this->get(Roadmap::getUrl())
+    $this->get(Roadmap::getUrl(tenant: roadmapUser()->personalFinancialAccount()))
         ->assertRedirect();
 });
 
 it('uses the roadmap route slug', function () {
-    expect(Roadmap::getUrl())->toEndWith('/roadmap');
+    expect(Roadmap::getUrl(tenant: roadmapUser()->personalFinancialAccount()))->toEndWith('/roadmap');
 });
 
 it('places roadmap in the projeto navigation group after changelog', function () {
@@ -44,8 +44,8 @@ it('places roadmap in the projeto navigation group after changelog', function ()
 });
 
 it('renders completed, in-progress and planned items', function () {
-    Livewire::actingAs(roadmapUser())
-        ->test(Roadmap::class)
+    $this->actingAs(roadmapUser());
+    Livewire::test(Roadmap::class)
         ->assertSee('Categorias e subcategorias')
         ->assertSee('Empréstimos e dívidas')
         ->assertSee('Transferências entre contas')
@@ -63,8 +63,9 @@ it('shows correct summary counts from roadmap data', function () {
         'planned' => 5,
     ]);
 
-    Livewire::actingAs(roadmapUser())
-        ->test(Roadmap::class)
+    $this->actingAs(roadmapUser());
+
+    Livewire::test(Roadmap::class)
         ->assertSee('19')
         ->assertSee('Concluídos')
         ->assertSee('Em desenvolvimento')

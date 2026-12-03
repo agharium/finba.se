@@ -1,5 +1,6 @@
 <?php
 
+use App\Filament\Pages\Dashboard;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -69,7 +70,7 @@ it('exposes required favicon and pwa static assets', function () {
 });
 
 it('renders pwa metadata and install mount points for authenticated users', function () {
-    $response = $this->actingAs(pwaUser())->get('/');
+    $response = $this->actingAs(pwaUser())->get(Dashboard::getUrl());
 
     $response->assertSuccessful()
         ->assertSee('Instalar aplicativo', false)
@@ -83,7 +84,7 @@ it('renders pwa metadata and install mount points for authenticated users', func
 
 it('does not render the topbar global search for authenticated users', function () {
     $this->actingAs(pwaUser())
-        ->get('/')
+        ->get(Dashboard::getUrl())
         ->assertSuccessful()
         ->assertDontSee('fi-global-search', false)
         ->assertSee('finba-pwa-install', false);

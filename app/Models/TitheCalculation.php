@@ -2,11 +2,11 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToFinancialAccount;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 #[Fillable([
-    'user_id',
+    'financial_account_id', 'user_id',
     'period_start',
     'period_end',
     'base_amount',
@@ -26,6 +26,7 @@ use Illuminate\Validation\ValidationException;
 ])]
 class TitheCalculation extends Model
 {
+    use BelongsToFinancialAccount;
     use HasUuids;
     use SoftDeletes;
 
@@ -54,11 +55,6 @@ class TitheCalculation extends Model
         ];
     }
 
-    public function user(): BelongsTo
-    {
-        return $this->belongsTo(User::class);
-    }
-
     public function incomeTransactions(): BelongsToMany
     {
         return $this->belongsToMany(
@@ -72,8 +68,8 @@ class TitheCalculation extends Model
     public function snapshotTransactions(): BelongsToMany
     {
         return $this->belongsToMany(Transaction::class, 'tithe_calculation_items')
-            ->whereIn('transactions.user_id', self::withTrashed()
-                ->select('user_id')->whereColumn('tithe_calculations.id', 'tithe_calculation_items.tithe_calculation_id'))
+            ->whereIn('transactions.financial_account_id', self::withTrashed()
+                ->select('financial_account_id')->whereColumn('tithe_calculations.id', 'tithe_calculation_items.tithe_calculation_id'))
             ->withPivot(['role', 'amount']);
     }
 

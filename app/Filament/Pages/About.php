@@ -2,12 +2,12 @@
 
 namespace App\Filament\Pages;
 
-use Filament\Pages\Page;
+use App\Filament\Support\SessionPage;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 use UnitEnum;
 
-class About extends Page
+class About extends SessionPage
 {
     protected static string|\BackedEnum|null $navigationIcon = Heroicon::OutlinedInformationCircle;
 

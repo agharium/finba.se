@@ -32,14 +32,14 @@ function feedbackUser(array $overrides = []): User
 }
 
 it('allows authenticated users to access feedback page', function () {
-    Livewire::actingAs(feedbackUser())
-        ->test(SendFeedback::class)
+    $this->actingAs(feedbackUser());
+    Livewire::test(SendFeedback::class)
         ->assertSuccessful()
         ->assertSee('Feedback');
 });
 
 it('denies guests access to feedback page', function () {
-    $this->get(SendFeedback::getUrl())->assertRedirect();
+    $this->get(SendFeedback::getUrl(tenant: feedbackUser()->personalFinancialAccount()))->assertRedirect();
 });
 
 it('persists valid feedback with user protocol type and status', function () {
@@ -225,8 +225,9 @@ it('submits feedback through the filament page', function () {
     Mail::fake();
     config(['finba.feedback.email' => 'team@example.com']);
 
-    Livewire::actingAs(feedbackUser())
-        ->test(SendFeedback::class)
+    $this->actingAs(feedbackUser());
+
+    Livewire::test(SendFeedback::class)
         ->fillForm([
             'type' => FeedbackType::SUGGESTION->value,
             'subject' => 'Melhorar filtros',

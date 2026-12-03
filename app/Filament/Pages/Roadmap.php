@@ -2,14 +2,14 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Support\SessionPage;
 use App\Services\RoadmapService;
-use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Collection;
 use UnitEnum;
 
-class Roadmap extends Page
+class Roadmap extends SessionPage
 {
     protected static string|\BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentCheck;
 

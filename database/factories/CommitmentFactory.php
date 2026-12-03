@@ -21,6 +21,7 @@ class CommitmentFactory extends Factory
 
         return [
             'user_id' => User::factory(),
+            'financial_account_id' => fn (array $attributes) => User::query()->findOrFail($attributes['user_id'])->personalFinancialAccount()->id,
             'person_id' => null,
             'loan_id' => null,
             'recurring_transaction_id' => null,

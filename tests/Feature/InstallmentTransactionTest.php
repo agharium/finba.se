@@ -12,6 +12,7 @@ use App\Models\Loan;
 use App\Models\Person;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\FinancialAccountContext;
 use App\Services\TransactionService;
 use App\Support\InstallmentDistributor;
 use Filament\Support\Exceptions\Halt;
@@ -26,7 +27,7 @@ beforeEach(function (): void {
 
 function installmentUser(array $settings = []): User
 {
-    return User::query()->create([
+    return User::factory()->create([
         'name' => 'Installment User',
         'email' => fake()->unique()->safeEmail(),
         'password' => 'password',
@@ -44,7 +45,7 @@ function installmentCategory(User $user, string $type = 'EXPENSE'): Category
     return Category::query()->create([
         'name' => 'Categoria '.$type,
         'types' => [$type],
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
     ]);
 }
 
@@ -53,7 +54,7 @@ function installmentPerson(User $user): Person
     return Person::query()->create([
         'name' => 'Pessoa Instalment',
         'types' => ['CONTACT'],
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
     ]);
 }
 
@@ -67,7 +68,7 @@ it('creates twelve installment transactions linked to one group', function () {
     $category = installmentCategory($user);
     $person = installmentPerson($user);
 
-    $result = app(TransactionService::class)->create($user, [
+    $result = app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::EXPENSE->value,
         'entry_mode' => TransactionEntryMode::INSTALLMENT->value,
         'amount' => '1200.00',
@@ -112,7 +113,7 @@ it('distributes residual cents on the final installment', function () {
 
     $user = installmentUser();
 
-    app(TransactionService::class)->create($user, [
+    app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::EXPENSE->value,
         'entry_mode' => TransactionEntryMode::INSTALLMENT->value,
         'amount' => '1000.00',
@@ -138,7 +139,7 @@ it('generates monthly dates without month-end drift', function () {
 
     $user = installmentUser();
 
-    app(TransactionService::class)->create($user, [
+    app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::EXPENSE->value,
         'entry_mode' => TransactionEntryMode::INSTALLMENT->value,
         'amount' => '400.00',
@@ -155,7 +156,7 @@ it('generates monthly dates without month-end drift', function () {
 it('keeps the normal immediate flow creating a single transaction', function () {
     $user = installmentUser();
 
-    $result = app(TransactionService::class)->create($user, [
+    $result = app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::EXPENSE->value,
         'entry_mode' => TransactionEntryMode::IMMEDIATE->value,
         'amount' => '50.00',
@@ -174,7 +175,7 @@ it('does not create installments for receivable sales', function () {
     $user = installmentUser();
     $person = installmentPerson($user);
 
-    $result = app(TransactionService::class)->create($user, [
+    $result = app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::INCOME->value,
         'payment_mode' => IncomePaymentMode::LATER->value,
         'entry_mode' => TransactionEntryMode::INSTALLMENT->value,
@@ -198,7 +199,7 @@ it('rejects another users category or person', function () {
     $foreignCategory = installmentCategory($other);
     $foreignPerson = installmentPerson($other);
 
-    expect(fn () => app(TransactionService::class)->create($user, [
+    expect(fn () => app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::EXPENSE->value,
         'entry_mode' => TransactionEntryMode::INSTALLMENT->value,
         'amount' => '200.00',
@@ -208,7 +209,7 @@ it('rejects another users category or person', function () {
         'status' => 'PAID',
     ]))->toThrow(InstallmentCreationException::class);
 
-    expect(fn () => app(TransactionService::class)->create($user, [
+    expect(fn () => app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::EXPENSE->value,
         'entry_mode' => TransactionEntryMode::INSTALLMENT->value,
         'amount' => '200.00',
@@ -225,7 +226,7 @@ it('rejects another users category or person', function () {
 it('allows external geo city ids without local ownership checks', function () {
     $user = installmentUser();
 
-    app(TransactionService::class)->create($user, [
+    app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::EXPENSE->value,
         'entry_mode' => TransactionEntryMode::INSTALLMENT->value,
         'amount' => '200.00',
@@ -242,7 +243,7 @@ it('allows external geo city ids without local ownership checks', function () {
 it('displays parcela x/y for grouped transactions', function () {
     $user = installmentUser();
 
-    app(TransactionService::class)->create($user, [
+    app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::EXPENSE->value,
         'entry_mode' => TransactionEntryMode::INSTALLMENT->value,
         'amount' => '300.00',
@@ -254,6 +255,8 @@ it('displays parcela x/y for grouped transactions', function () {
 
     $third = Transaction::query()->where('installment_number', 3)->first();
     $third->load('installmentGroup');
+
+    $this->actingAs($user);
 
     expect(TransactionResource::installmentLabel($third))->toBe('Parcela 3/3')
         ->and(TransactionResource::mobileCardData($third)['installment'])->toBe('Parcela 3/3');
@@ -270,7 +273,7 @@ it('rolls back the group when installment generation fails', function () {
         }
     });
 
-    expect(fn () => app(TransactionService::class)->create($user, [
+    expect(fn () => app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::EXPENSE->value,
         'entry_mode' => TransactionEntryMode::INSTALLMENT->value,
         'amount' => '600.00',
@@ -287,7 +290,7 @@ it('rolls back the group when installment generation fails', function () {
 it('blocks deletion of grouped installment transactions', function () {
     $user = installmentUser();
 
-    app(TransactionService::class)->create($user, [
+    app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::EXPENSE->value,
         'entry_mode' => TransactionEntryMode::INSTALLMENT->value,
         'amount' => '100.00',

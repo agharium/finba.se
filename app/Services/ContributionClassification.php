@@ -4,24 +4,27 @@ namespace App\Services;
 
 use App\Enums\Purpose;
 use App\Models\Category;
-use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class ContributionClassification
 {
-    public function explicitFor(User $user): array
+    public function explicitFor(FinancialAccountContext $context): array
     {
+        $context->authorize();
+
         return DB::table('contribution_categories')
             ->join('categories', 'categories.id', '=', 'contribution_categories.category_id')
-            ->where('categories.user_id', $user->id)
+            ->where('categories.financial_account_id', $context->account->id)
             ->pluck('modality', 'category_id')->all();
     }
 
-    public function effectiveFor(User $user): array
+    public function effectiveFor(FinancialAccountContext $context): array
     {
-        $categories = Category::query()->where('user_id', $user->id)->get()->keyBy('id');
-        $explicit = $this->explicitFor($user);
+        $context->authorize();
+
+        $categories = $context->records(Category::class)->get()->keyBy('id');
+        $explicit = $this->explicitFor($context);
         $resolved = [];
 
         foreach ($categories as $category) {
@@ -48,12 +51,11 @@ class ContributionClassification
         return $resolved;
     }
 
-    public function save(User $user, array $fields): void
+    public function save(FinancialAccountContext $context, array $fields): void
     {
-        DB::transaction(function () use ($user, $fields): void {
-            User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
-            $explicit = $this->explicitFor($user);
-            $allowed = Category::query()->where('user_id', $user->id)
+        $context->write(function () use ($context, $fields): void {
+            $original = $explicit = $this->explicitFor($context);
+            $allowed = $context->records(Category::class)
                 ->whereJsonContains('types', 'EXPENSE')->pluck('id')->all();
 
             foreach ($fields as $key => $ids) {
@@ -74,12 +76,17 @@ class ContributionClassification
                 }
             }
 
-            DB::table('contribution_categories')
-                ->whereIn('category_id', Category::query()->where('user_id', $user->id)->select('id'))
-                ->delete();
-            foreach ($explicit as $id => $value) {
-                DB::table('contribution_categories')->insert(['category_id' => $id, 'modality' => $value]);
+            $removed = array_diff_key($original, $explicit);
+            if ($removed !== []) {
+                DB::table('contribution_categories')->whereIn('category_id', array_keys($removed))->delete();
             }
-        });
+            foreach ($explicit as $id => $value) {
+                if (! array_key_exists($id, $original)) {
+                    DB::table('contribution_categories')->insert(['category_id' => $id, 'modality' => $value]);
+                } elseif ($original[$id] !== $value) {
+                    DB::table('contribution_categories')->where('category_id', $id)->update(['modality' => $value]);
+                }
+            }
+        }, master: true);
     }
 }

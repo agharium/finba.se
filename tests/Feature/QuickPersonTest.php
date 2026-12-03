@@ -23,8 +23,8 @@ beforeEach(function (): void {
 });
 
 it('quick creates and selects a person without changing the transaction draft or its location', function (bool $editing) {
-    $category = Category::query()->create(['name' => 'Compra', 'types' => ['EXPENSE'], 'user_id' => auth()->id()]);
-    $record = Transaction::query()->create(['user_id' => auth()->id(), 'type' => 'EXPENSE', 'amount' => '20.00', 'date' => now()]);
+    $category = Category::query()->create(['name' => 'Compra', 'types' => ['EXPENSE'], 'financial_account_id' => auth()->user()->personalFinancialAccount()->id, 'user_id' => auth()->id()]);
+    $record = Transaction::query()->create(['financial_account_id' => auth()->user()->personalFinancialAccount()->id, 'user_id' => auth()->id(), 'type' => 'EXPENSE', 'amount' => '20.00', 'date' => now()]);
     $page = Livewire::test(ManageTransactions::class)->set('activeTab', 'expenses');
     $page->mountAction($editing ? TestAction::make('edit')->table($record) : 'create');
     $page->fillForm([
@@ -61,7 +61,7 @@ it('quick creates and selects a person without changing the transaction draft or
 })->with(['create' => false, 'edit' => true]);
 
 it('appends a quick-created person to the category selection', function () {
-    $existing = Person::factory()->create(['user_id' => auth()->id(), 'types' => ['EXPENSE']]);
+    $existing = Person::factory()->create(['financial_account_id' => auth()->user()->personalFinancialAccount()->id, 'user_id' => auth()->id(), 'types' => ['EXPENSE']]);
     $action = TestAction::make('createPerson')->schemaComponent('people', 'mountedActionSchema0');
 
     $page = Livewire::test(ManageCategories::class)
@@ -81,8 +81,9 @@ it('appends a quick-created person to the category selection', function () {
 });
 
 it('rejects cross-account categories without changing the transaction draft', function () {
+    $foreignOwner = User::factory()->create();
     $foreign = Category::query()->create([
-        'name' => 'Categoria externa', 'types' => ['EXPENSE'], 'user_id' => User::factory()->create()->id,
+        'name' => 'Categoria externa', 'types' => ['EXPENSE'], 'financial_account_id' => $foreignOwner->personalFinancialAccount()->id, 'user_id' => $foreignOwner->id,
     ]);
 
     $page = Livewire::test(ManageTransactions::class)
@@ -125,7 +126,7 @@ it('accepts separate eligibility defaults for a mixed category', function () {
 });
 
 it('preserves a legacy purpose when editing unrelated category fields', function () {
-    $category = Category::query()->create(['name' => 'Legado', 'types' => ['INCOME'], 'user_id' => auth()->id()]);
+    $category = Category::query()->create(['name' => 'Legado', 'types' => ['INCOME'], 'financial_account_id' => auth()->user()->personalFinancialAccount()->id, 'user_id' => auth()->id()]);
     DB::table('categories')->where('id', $category->id)->update(['purpose' => 'FIRSTFRUITS']);
 
     Livewire::test(ManageCategories::class)

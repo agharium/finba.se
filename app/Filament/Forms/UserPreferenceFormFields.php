@@ -3,6 +3,7 @@
 namespace App\Filament\Forms;
 
 use App\Enums\Locale;
+use App\Filament\Support\ActiveFinancialAccount;
 use App\Services\LocationDefaultsService;
 use App\Support\Geo\Support\GeoFields;
 use Filament\Forms\Components\Component;
@@ -74,7 +75,7 @@ class UserPreferenceFormFields
             ->helperText('Desbloqueia empréstimos, pessoas, subcategorias e outros recursos extras.')
             ->live()
             ->afterStateUpdated(function (bool $state, callable $set): void {
-                if (! $state) {
+                if (! $state && ActiveFinancialAccount::canAdminister() && ActiveFinancialAccount::context()->account->personal_user_id !== null) {
                     $set('accounts_receivable', false);
                 }
             });
@@ -87,11 +88,12 @@ class UserPreferenceFormFields
                 ->schema([
                     Toggle::make('accounts_receivable')
                         ->label('Recebo pagamentos depois')
-                        ->helperText('Ative para controlar vendas a prazo, fiado e contas a receber.'),
+                        ->helperText('Ative para controlar vendas a prazo, fiado e contas a receber.')
+                        ->disabled(fn (): bool => ! ActiveFinancialAccount::canAdminister()),
                 ])
                 ->compact(),
         ])
-            ->visible(fn (Get $get): bool => (bool) $get('advanced'))
+            ->visible(fn (Get $get): bool => (bool) $get('advanced') || ActiveFinancialAccount::context()->account->personal_user_id === null || ActiveFinancialAccount::hasMultipleParticipants())
             ->extraAttributes([
                 'class' => $groupClass,
             ]);
@@ -102,6 +104,7 @@ class UserPreferenceFormFields
         return Section::make('Contribuições religiosas')
             ->description('Acompanhe suas contribuições de acordo com suas práticas pessoais. Você pode alterar estas opções a qualquer momento.')
             ->statePath('contributions')
+            ->disabled(fn (): bool => ! ActiveFinancialAccount::canAdminister())
             ->schema([
                 Toggle::make('enabled')->label('Acompanhar contribuições religiosas')->default(false)->live(),
                 Toggle::make('tithes')->label('Acompanhar dízimos')

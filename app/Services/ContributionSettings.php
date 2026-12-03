@@ -2,34 +2,42 @@
 
 namespace App\Services;
 
-use App\Models\User;
+use App\Models\FinancialAccount;
 
 class ContributionSettings
 {
-    public static function for(User $user): array
+    public static function for(FinancialAccount $owner): array
     {
-        $legacy = (bool) ($user->settings['tither'] ?? false);
-
         return array_replace([
-            'enabled' => $legacy,
-            'tithes' => $legacy,
-            'offerings' => $legacy,
-            'firstfruits' => $legacy,
-            'offering_goal' => $legacy,
-        ], $user->settings['contributions'] ?? []);
+            'enabled' => false,
+            'tithes' => false,
+            'offerings' => false,
+            'firstfruits' => false,
+            'offering_goal' => false,
+        ], $owner->settings['contributions'] ?? []);
     }
 
-    public static function tracksBase(User $user): bool
+    public static function save(FinancialAccountContext $context, array $input): void
     {
-        $settings = self::for($user);
+        $context->write(function () use ($context, $input): void {
+            $account = $context->account->fresh();
+            $settings = $account->settings ?? [];
+            $settings['contributions'] = self::merge($account, $input);
+            $account->update(['settings' => $settings]);
+        }, master: true);
+    }
+
+    public static function tracksBase(FinancialAccount $owner): bool
+    {
+        $settings = self::for($owner);
 
         return $settings['enabled'] && ($settings['tithes'] || $settings['firstfruits']
             || ($settings['offerings'] && $settings['offering_goal']));
     }
 
-    public static function merge(User $user, array $input): array
+    public static function merge(FinancialAccount $owner, array $input): array
     {
-        $settings = self::for($user);
+        $settings = self::for($owner);
         $keys = ['enabled'];
 
         if ($input['enabled'] ?? $settings['enabled']) {

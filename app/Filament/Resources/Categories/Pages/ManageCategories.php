@@ -4,9 +4,10 @@ namespace App\Filament\Resources\Categories\Pages;
 
 use App\Filament\Concerns\ConfiguresMobileCreateFab;
 use App\Filament\Resources\Categories\CategoryResource;
+use App\Filament\Support\ActiveFinancialAccount;
+use App\Models\Category;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ManageRecords;
-use Illuminate\Support\Facades\Auth;
 
 class ManageCategories extends ManageRecords
 {
@@ -20,11 +21,7 @@ class ManageCategories extends ManageRecords
             $this->withMobileCreateFab(
                 CreateAction::make()
                     ->color('info')
-                    ->mutateDataUsing(function (array $data): array {
-                        $data['user_id'] = Auth::id();
-
-                        return $data;
-                    }),
+                    ->using(fn (array $data): Category => ActiveFinancialAccount::context()->createRecord(Category::class, $data)),
             ),
         ];
     }

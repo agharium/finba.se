@@ -22,6 +22,7 @@ class RecurringTransactionFactory extends Factory
 
         return [
             'user_id' => User::factory(),
+            'financial_account_id' => fn (array $attributes) => User::query()->findOrFail($attributes['user_id'])->personalFinancialAccount()->id,
             'name' => fake()->words(2, true),
             'type' => fake()->randomElement(TransactionType::cases())->value,
             'amount_mode' => $amountMode->value,

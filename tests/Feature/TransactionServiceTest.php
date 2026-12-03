@@ -8,6 +8,7 @@ use App\Models\Loan;
 use App\Models\Person;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\FinancialAccountContext;
 use App\Services\TransactionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -15,7 +16,7 @@ uses(RefreshDatabase::class);
 
 function transactionServiceUser(array $settings = []): User
 {
-    return User::query()->create([
+    return User::factory()->create([
         'name' => 'Transaction User',
         'email' => fake()->unique()->safeEmail(),
         'password' => 'password',
@@ -33,14 +34,14 @@ function transactionServicePerson(User $user, array $attributes = []): Person
     return Person::query()->create(array_merge([
         'name' => fake()->name(),
         'types' => ['CONTACT'],
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
     ], $attributes));
 }
 
 it('creates a normal expense through TransactionService', function () {
     $user = transactionServiceUser();
 
-    $result = app(TransactionService::class)->create($user, [
+    $result = app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::EXPENSE->value,
         'amount' => 75.25,
         'description' => 'Despesa comum',
@@ -59,7 +60,7 @@ it('creates a normal expense through TransactionService', function () {
 it('creates a normal income through TransactionService', function () {
     $user = transactionServiceUser();
 
-    $result = app(TransactionService::class)->create($user, [
+    $result = app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::INCOME->value,
         'payment_mode' => IncomePaymentMode::NOW->value,
         'amount' => 120,
@@ -78,7 +79,7 @@ it('delegates receivable sales to ReceivableSaleService', function () {
     $user = transactionServiceUser();
     $person = transactionServicePerson($user);
 
-    $result = app(TransactionService::class)->create($user, [
+    $result = app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::INCOME->value,
         'payment_mode' => IncomePaymentMode::LATER->value,
         'amount' => 300,
@@ -101,7 +102,7 @@ it('does not create receivable sales for users without the feature flag', functi
     $user = transactionServiceUser(['accounts_receivable' => false]);
     $person = transactionServicePerson($user);
 
-    $result = app(TransactionService::class)->create($user, [
+    $result = app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::INCOME->value,
         'payment_mode' => IncomePaymentMode::LATER->value,
         'amount' => 300,
@@ -120,22 +121,22 @@ it('detects receivable sale only for enabled income later flow', function () {
     $user = transactionServiceUser();
     $service = app(TransactionService::class);
 
-    expect($service->isReceivableSale($user, [
+    expect($service->isReceivableSale(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::INCOME->value,
         'payment_mode' => IncomePaymentMode::LATER->value,
     ]))->toBeTrue()
-        ->and($service->isReceivableSale($user, [
+        ->and($service->isReceivableSale(FinancialAccountContext::forPersonalAccount($user), [
             'type' => TransactionType::INCOME->value,
             'payment_mode' => IncomePaymentMode::NOW->value,
         ]))->toBeFalse()
-        ->and($service->isReceivableSale($user, [
+        ->and($service->isReceivableSale(FinancialAccountContext::forPersonalAccount($user), [
             'type' => TransactionType::EXPENSE->value,
             'payment_mode' => IncomePaymentMode::LATER->value,
         ]))->toBeFalse();
 
     $disabledUser = transactionServiceUser(['accounts_receivable' => false]);
 
-    expect($service->isReceivableSale($disabledUser, [
+    expect($service->isReceivableSale(FinancialAccountContext::forPersonalAccount($disabledUser), [
         'type' => TransactionType::INCOME->value,
         'payment_mode' => IncomePaymentMode::LATER->value,
     ]))->toBeFalse();
@@ -146,7 +147,7 @@ it('delegates receivable payments through ReceivablePaymentService', function ()
     $person = transactionServicePerson($user);
 
     $receivable = Loan::query()->create([
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
         'person_id' => $person->id,
         'type' => LoanType::RECEIVABLE,
         'status' => LoanStatus::OPEN,
@@ -154,7 +155,7 @@ it('delegates receivable payments through ReceivablePaymentService', function ()
         'description' => 'Venda a prazo',
     ]);
 
-    $result = app(TransactionService::class)->create($user, [
+    $result = app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::INCOME->value,
         'payment_mode' => IncomePaymentMode::NOW->value,
         'amount' => 200,
@@ -175,7 +176,7 @@ it('delegates receivable payments through ReceivablePaymentService', function ()
 it('assigns user_id when creating through TransactionService', function () {
     $user = transactionServiceUser();
 
-    $result = app(TransactionService::class)->create($user, [
+    $result = app(TransactionService::class)->create(FinancialAccountContext::forPersonalAccount($user), [
         'type' => TransactionType::INCOME->value,
         'payment_mode' => IncomePaymentMode::NOW->value,
         'amount' => 40,

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Forms;
 
+use App\Filament\Support\ActiveFinancialAccount;
 use App\Models\Transaction;
 use App\Services\ContributionSettings;
 use Filament\Forms\Components\Checkbox;
@@ -39,6 +40,6 @@ class TitheEligibilityFields
 
     private static function visible(): bool
     {
-        return auth()->user() && ContributionSettings::tracksBase(auth()->user());
+        return auth()->user() && ContributionSettings::tracksBase(ActiveFinancialAccount::context()->account);
     }
 }

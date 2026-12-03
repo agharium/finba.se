@@ -3,6 +3,16 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+$redisConnection = [
+    'host' => env('REDIS_HOST', '127.0.0.1'),
+    'username' => env('REDIS_USERNAME'),
+    'password' => env('REDIS_PASSWORD'),
+    'port' => (int) env('REDIS_PORT', 6379),
+    'timeout' => (float) env('REDIS_TIMEOUT', 2),
+    'read_timeout' => (float) env('REDIS_READ_TIMEOUT', 10),
+    'max_retries' => (int) env('REDIS_MAX_RETRIES', 1),
+];
+
 return [
 
     /*
@@ -153,31 +163,11 @@ return [
             'persistent' => env('REDIS_PERSISTENT', false),
         ],
 
-        'default' => [
-            'url' => env('REDIS_URL'),
-            'host' => env('REDIS_HOST', '127.0.0.1'),
-            'username' => env('REDIS_USERNAME'),
-            'password' => env('REDIS_PASSWORD'),
-            'port' => env('REDIS_PORT', '6379'),
-            'database' => env('REDIS_DB', '0'),
-            'max_retries' => env('REDIS_MAX_RETRIES', 3),
-            'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
-            'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
-            'backoff_cap' => env('REDIS_BACKOFF_CAP', 1000),
-        ],
-
-        'cache' => [
-            'url' => env('REDIS_URL'),
-            'host' => env('REDIS_HOST', '127.0.0.1'),
-            'username' => env('REDIS_USERNAME'),
-            'password' => env('REDIS_PASSWORD'),
-            'port' => env('REDIS_PORT', '6379'),
-            'database' => env('REDIS_CACHE_DB', '1'),
-            'max_retries' => env('REDIS_MAX_RETRIES', 3),
-            'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
-            'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
-            'backoff_cap' => env('REDIS_BACKOFF_CAP', 1000),
-        ],
+        'default' => [...$redisConnection, 'url' => env('REDIS_URL'), 'database' => (int) env('REDIS_DB', 0)],
+        'cache' => [...$redisConnection, 'database' => (int) env('REDIS_CACHE_DB', 1)],
+        'sessions' => [...$redisConnection, 'database' => (int) env('REDIS_SESSION_DB', 2)],
+        'locks' => [...$redisConnection, 'database' => (int) env('REDIS_LOCK_DB', 3)],
+        'queue' => [...$redisConnection, 'database' => (int) env('REDIS_QUEUE_DB', 4)],
 
     ],
 

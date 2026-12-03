@@ -9,11 +9,9 @@ use App\Exceptions\LoanOriginationException;
 use App\Models\Commitment;
 use App\Models\Loan;
 use App\Models\Transaction;
-use App\Models\User;
 use App\Support\InstallmentDistributor;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 readonly class LoanOriginationResult
 {
@@ -48,7 +46,7 @@ class LoanOriginationService
      *     first_due_date?: Carbon|string|null,
      * }  $data
      */
-    public function create(User $user, array $data): LoanOriginationResult
+    public function create(FinancialAccountContext $context, array $data): LoanOriginationResult
     {
         $type = $data['type'] ?? null;
 
@@ -83,15 +81,16 @@ class LoanOriginationService
             }
         }
 
+        $context->authorize();
         $loanType = LoanType::from($type);
         $transactionType = $loanType === LoanType::LENT
             ? TransactionType::EXPENSE
             : TransactionType::INCOME;
         $date = $data['date'] ?? now()->toDateString();
 
-        return DB::transaction(function () use ($user, $data, $loanType, $amount, $transactionType, $date, $installmentsCount, $firstDueDate): LoanOriginationResult {
+        return $context->write(function () use ($context, $data, $loanType, $amount, $transactionType, $date, $installmentsCount, $firstDueDate): LoanOriginationResult {
             $loan = Loan::query()->create([
-                'user_id' => $user->id,
+                ...$context->recordAttributes(),
                 'person_id' => $data['person_id'],
                 'type' => $loanType,
                 'status' => LoanStatus::OPEN,
@@ -100,7 +99,7 @@ class LoanOriginationService
             ]);
 
             $transaction = Transaction::query()->create([
-                'user_id' => $user->id,
+                ...$context->recordAttributes(),
                 'type' => $transactionType,
                 'amount' => $amount,
                 'description' => $data['description'] ?? $this->defaultTransactionDescription($loanType),
@@ -115,6 +114,7 @@ class LoanOriginationService
 
             if ($installmentsCount !== null) {
                 $commitments = $this->scheduleService->generate(
+                    $context,
                     $loan,
                     $installmentsCount,
                     $firstDueDate,

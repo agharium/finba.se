@@ -8,6 +8,7 @@ use App\Models\Loan;
 use App\Models\Person;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\FinancialAccountContext;
 use App\Services\ReceivablePaymentService;
 use App\Support\MoneyFormatter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -21,7 +22,7 @@ beforeEach(function (): void {
 
 function loanResourceUser(): User
 {
-    $user = User::query()->create([
+    $user = User::factory()->create([
         'name' => 'Loan Resource User',
         'email' => fake()->unique()->safeEmail(),
         'password' => 'password',
@@ -45,14 +46,14 @@ function loanResourcePerson(User $user, string $name): Person
     return Person::query()->create([
         'name' => $name,
         'types' => ['CONTACT'],
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
     ]);
 }
 
 function loanResourceReceivable(User $user, Person $person, float $amount, ?string $description = null): Loan
 {
     return Loan::query()->create([
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
         'person_id' => $person->id,
         'type' => LoanType::RECEIVABLE,
         'status' => LoanStatus::OPEN,
@@ -63,11 +64,12 @@ function loanResourceReceivable(User $user, Person $person, float $amount, ?stri
 
 it('displays remaining balance on loan cards', function () {
     $user = loanResourceUser();
+    $this->actingAs($user);
     $person = loanResourcePerson($user, 'Maria');
     $receivable = loanResourceReceivable($user, $person, 400, 'Produtos diversos');
 
     Transaction::query()->create([
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
         'type' => 'INCOME',
         'amount' => 150,
         'loan_id' => $receivable->id,
@@ -90,7 +92,7 @@ it('registers partial payment and keeps receivable open', function () {
     $person = loanResourcePerson($user, 'João');
     $receivable = loanResourceReceivable($user, $person, 300);
 
-    app(ReceivablePaymentService::class)->registerPayment($user, $receivable, [
+    app(ReceivablePaymentService::class)->registerPayment(FinancialAccountContext::forPersonalAccount($user), $receivable, [
         'amount' => 100,
         'date' => now()->toDateString(),
     ]);
@@ -104,7 +106,7 @@ it('registers full payment and closes receivable automatically', function () {
     $person = loanResourcePerson($user, 'Ana');
     $receivable = loanResourceReceivable($user, $person, 250);
 
-    app(ReceivablePaymentService::class)->registerPayment($user, $receivable, [
+    app(ReceivablePaymentService::class)->registerPayment(FinancialAccountContext::forPersonalAccount($user), $receivable, [
         'amount' => 250,
         'date' => now()->toDateString(),
         'description' => 'Quitação',
@@ -118,12 +120,12 @@ it('blocks overpayment when registering payment', function () {
     $person = loanResourcePerson($user, 'Carlos');
     $receivable = loanResourceReceivable($user, $person, 200);
 
-    app(ReceivablePaymentService::class)->registerPayment($user, $receivable, [
+    app(ReceivablePaymentService::class)->registerPayment(FinancialAccountContext::forPersonalAccount($user), $receivable, [
         'amount' => 50,
         'date' => now()->toDateString(),
     ]);
 
-    expect(fn () => app(ReceivablePaymentService::class)->registerPayment($user, $receivable, [
+    expect(fn () => app(ReceivablePaymentService::class)->registerPayment(FinancialAccountContext::forPersonalAccount($user), $receivable, [
         'amount' => 151,
         'date' => now()->toDateString(),
     ]))->toThrow(ReceivablePaymentException::class, 'O valor informado excede o saldo em aberto da conta a receber.');
@@ -137,9 +139,9 @@ it('closes receivable after multiple partial payments from loan resource flow', 
     $receivable = loanResourceReceivable($user, $person, 600);
     $service = app(ReceivablePaymentService::class);
 
-    $service->registerPayment($user, $receivable, ['amount' => 200, 'date' => now()->toDateString()]);
-    $service->registerPayment($user, $receivable->fresh(), ['amount' => 250, 'date' => now()->toDateString()]);
-    $service->registerPayment($user, $receivable->fresh(), ['amount' => 150, 'date' => now()->toDateString()]);
+    $service->registerPayment(FinancialAccountContext::forPersonalAccount($user), $receivable, ['amount' => 200, 'date' => now()->toDateString()]);
+    $service->registerPayment(FinancialAccountContext::forPersonalAccount($user), $receivable->fresh(), ['amount' => 250, 'date' => now()->toDateString()]);
+    $service->registerPayment(FinancialAccountContext::forPersonalAccount($user), $receivable->fresh(), ['amount' => 150, 'date' => now()->toDateString()]);
 
     expect($receivable->fresh()->status)->toBe(LoanStatus::CLOSED)
         ->and(Transaction::query()->where('loan_id', $receivable->id)->count())->toBe(3);
@@ -147,13 +149,14 @@ it('closes receivable after multiple partial payments from loan resource flow', 
 
 it('tracks balances independently for multiple customers', function () {
     $user = loanResourceUser();
+    $this->actingAs($user);
     $maria = loanResourcePerson($user, 'Maria');
     $joao = loanResourcePerson($user, 'João');
 
     $mariaReceivable = loanResourceReceivable($user, $maria, 500, 'Conta Maria');
     $joaoReceivable = loanResourceReceivable($user, $joao, 300, 'Conta João');
 
-    app(ReceivablePaymentService::class)->registerPayment($user, $mariaReceivable, [
+    app(ReceivablePaymentService::class)->registerPayment(FinancialAccountContext::forPersonalAccount($user), $mariaReceivable, [
         'amount' => 200,
         'date' => now()->toDateString(),
     ]);

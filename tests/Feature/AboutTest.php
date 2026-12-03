@@ -24,8 +24,9 @@ function aboutUser(): User
 it('allows authenticated users to access about page', function () {
     config(['finba.creator.url' => null]);
 
-    Livewire::actingAs(aboutUser())
-        ->test(About::class)
+    $this->actingAs(aboutUser());
+
+    Livewire::test(About::class)
         ->assertSuccessful()
         ->assertSee('Sobre o Finba.se')
         ->assertSee('O que é o Finba.se')
@@ -43,21 +44,23 @@ it('allows authenticated users to access about page', function () {
 });
 
 it('denies guests access to about page', function () {
-    $this->get(About::getUrl())->assertRedirect();
+    $this->get(About::getUrl(tenant: aboutUser()->personalFinancialAccount()))->assertRedirect();
 });
 
 it('shows portfolio link only when creator url is configured', function () {
     config(['finba.creator.url' => null]);
 
-    Livewire::actingAs(aboutUser())
-        ->test(About::class)
+    $this->actingAs(aboutUser());
+
+    Livewire::test(About::class)
         ->assertDontSee('Portfólio')
         ->assertDontSee('https://agharium.dev');
 
     config(['finba.creator.url' => 'https://agharium.dev']);
 
-    Livewire::actingAs(aboutUser())
-        ->test(About::class)
+    $this->actingAs(aboutUser());
+
+    Livewire::test(About::class)
         ->assertSee('Portfólio')
         ->assertSee('https://agharium.dev');
 });

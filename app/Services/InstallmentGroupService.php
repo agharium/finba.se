@@ -10,9 +10,7 @@ use App\Models\Category;
 use App\Models\InstallmentGroup;
 use App\Models\Person;
 use App\Models\Transaction;
-use App\Models\User;
 use App\Support\InstallmentDistributor;
-use Illuminate\Support\Facades\DB;
 
 class InstallmentGroupService
 {
@@ -33,9 +31,10 @@ class InstallmentGroupService
     /**
      * @param  array<string, mixed>  $data
      */
-    public function create(User $user, array $data): InstallmentCreationResult
+    public function create(FinancialAccountContext $context, array $data): InstallmentCreationResult
     {
-        $data['user_id'] = $user->id;
+        $context->authorize();
+        $data = [...$data, ...$context->recordAttributes()];
         $data['status'] ??= 'PAID';
 
         $installmentsCount = (int) ($data['installments_count'] ?? 0);
@@ -73,14 +72,14 @@ class InstallmentGroupService
             'date' => $firstDate,
         ]);
 
-        $this->assertOwnedRelations($user, $prepared);
+        $this->assertOwnedRelations($context, $prepared);
 
         $amounts = InstallmentDistributor::distributeAmounts($totalAmount, $installmentsCount);
         $dates = InstallmentDistributor::generateDates($firstDate, $installmentsCount);
 
-        return DB::transaction(function () use ($user, $prepared, $totalAmount, $installmentsCount, $firstDate, $amounts, $dates): InstallmentCreationResult {
+        return $context->write(function () use ($context, $prepared, $totalAmount, $installmentsCount, $firstDate, $amounts, $dates): InstallmentCreationResult {
             $group = InstallmentGroup::query()->create([
-                'user_id' => $user->id,
+                ...$context->recordAttributes(),
                 'category_id' => $prepared['category_id'] ?? null,
                 'person_id' => $prepared['person_id'] ?? null,
                 'total_amount' => $totalAmount,
@@ -111,11 +110,11 @@ class InstallmentGroupService
     /**
      * @param  array<string, mixed>  $attributes
      */
-    private function assertOwnedRelations(User $user, array $attributes): void
+    private function assertOwnedRelations(FinancialAccountContext $context, array $attributes): void
     {
         if (filled($attributes['category_id'] ?? null)) {
             $owned = Category::query()
-                ->where('user_id', $user->id)
+                ->where('financial_account_id', $context->account->id)
                 ->whereKey($attributes['category_id'])
                 ->exists();
 
@@ -126,7 +125,7 @@ class InstallmentGroupService
 
         if (filled($attributes['person_id'] ?? null)) {
             $owned = Person::query()
-                ->where('user_id', $user->id)
+                ->where('financial_account_id', $context->account->id)
                 ->whereKey($attributes['person_id'])
                 ->exists();
 

@@ -17,7 +17,7 @@ it('calculates firstfruits from historical tithe due using the days of the compe
 
 it('rejects firstfruits for new categories and keeps legacy data readable', function () {
     $user = User::factory()->create();
-    $attributes = ['user_id' => $user->id, 'name' => 'Categoria', 'types' => ['INCOME']];
+    $attributes = ['financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id, 'name' => 'Categoria', 'types' => ['INCOME']];
     $category = Category::query()->create($attributes);
 
     expect(array_keys(Purpose::categoryOptions()))->toBe(['TITHE', 'OFFERING'])

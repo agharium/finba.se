@@ -31,8 +31,9 @@ class LoanBalanceService
         };
     }
 
-    public function repaidAmount(Loan $loan): string
+    public function repaidAmount(FinancialAccountContext $context, Loan $loan): string
     {
+        $context->assertRecord($loan);
         $repaid = $loan->transactions()
             ->where('type', $this->repaymentTransactionType($loan))
             ->where('status', 'PAID')
@@ -41,21 +42,24 @@ class LoanBalanceService
         return InstallmentDistributor::formatAmount($repaid);
     }
 
-    public function remainingBalance(Loan $loan): string
+    public function remainingBalance(FinancialAccountContext $context, Loan $loan): string
     {
         return bcsub(
             InstallmentDistributor::formatAmount($loan->original_amount),
-            $this->repaidAmount($loan),
+            $this->repaidAmount($context, $loan),
             2,
         );
     }
 
-    public function closeIfFullyPaid(Loan $loan): void
+    public function closeIfFullyPaid(FinancialAccountContext $context, Loan $loan): void
     {
-        $loan->refresh();
+        $context->write(function () use ($context, $loan): void {
+            $context->assertRecord($loan);
+            $loan->refresh();
 
-        if (bccomp($this->remainingBalance($loan), '0.00', 2) <= 0) {
-            $loan->update(['status' => LoanStatus::CLOSED]);
-        }
+            if (bccomp($this->remainingBalance($context, $loan), '0.00', 2) <= 0) {
+                $loan->update(['status' => LoanStatus::CLOSED]);
+            }
+        });
     }
 }

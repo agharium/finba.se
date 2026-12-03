@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\InstallmentGroupStatus;
+use App\Models\Concerns\BelongsToFinancialAccount;
 use Database\Factories\InstallmentGroupFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -13,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
-    'user_id',
+    'financial_account_id', 'user_id',
     'category_id',
     'person_id',
     'total_amount',
@@ -25,8 +26,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class InstallmentGroup extends Model
 {
     /** @use HasFactory<InstallmentGroupFactory> */
-    use HasFactory;
+    use BelongsToFinancialAccount;
 
+    use HasFactory;
     use HasUuids;
     use SoftDeletes;
 
@@ -41,11 +43,6 @@ class InstallmentGroup extends Model
             'first_date' => 'date',
             'status' => InstallmentGroupStatus::class,
         ];
-    }
-
-    public function user(): BelongsTo
-    {
-        return $this->belongsTo(User::class);
     }
 
     public function category(): BelongsTo

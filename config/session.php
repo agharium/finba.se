@@ -20,6 +20,12 @@ return [
 
     'driver' => env('SESSION_DRIVER', 'database'),
 
+    // Serialize session reads and writes across tabs, including Livewire and account switches.
+    'block' => true,
+    'block_store' => env('SESSION_BLOCK_STORE', env('SESSION_DRIVER') === 'redis' ? 'redis-locks' : null),
+    'block_lock_seconds' => 60,
+    'block_wait_seconds' => 15,
+
     /*
     |--------------------------------------------------------------------------
     | Session Lifetime
@@ -73,7 +79,8 @@ return [
     |
     */
 
-    'connection' => env('SESSION_CONNECTION'),
+    'connection' => env('SESSION_CONNECTION', env('SESSION_DRIVER') === 'redis' ? 'sessions' : null),
+    'prefix' => env('SESSION_PREFIX'),
 
     /*
     |--------------------------------------------------------------------------

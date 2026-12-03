@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\ChangelogController;
+use App\Http\Controllers\FinancialAccountInvitationController;
+use App\Http\Controllers\FinancialAccountSelectionController;
 use App\Http\Controllers\SocialiteController;
 use App\Models\User;
 use Illuminate\Auth\Events\Verified;
@@ -63,3 +65,14 @@ Route::get('/offline.html', function () {
         'Cache-Control' => 'no-cache',
     ]);
 })->name('pwa.offline');
+
+Route::prefix('convites/conta')->name('financial-account-invitations.')->group(function () {
+    Route::get('/{token}', [FinancialAccountInvitationController::class, 'show'])
+        ->where('token', '[a-f0-9]{64}')->name('show');
+    Route::post('/{token}', [FinancialAccountInvitationController::class, 'accept'])
+        ->where('token', '[a-f0-9]{64}')->middleware('throttle:12,1')->name('accept');
+});
+
+Route::post('/financial-account/selection', FinancialAccountSelectionController::class)
+    ->middleware(['auth', 'verified:filament.admin.auth.email-verification.prompt'])
+    ->name('financial-account.select');

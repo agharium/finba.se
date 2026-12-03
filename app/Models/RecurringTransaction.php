@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\AmountMode;
 use App\Enums\RecurringFrequency;
 use App\Enums\TransactionType;
+use App\Models\Concerns\BelongsToFinancialAccount;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -13,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
-    'user_id',
+    'financial_account_id', 'user_id',
     'name',
     'type',
     'amount_mode',
@@ -26,6 +27,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class RecurringTransaction extends Model
 {
+    use BelongsToFinancialAccount;
     use HasUuids;
     use SoftDeletes;
 
@@ -39,11 +41,6 @@ class RecurringTransaction extends Model
             'frequency' => RecurringFrequency::class,
             'type' => TransactionType::class,
         ];
-    }
-
-    public function user(): BelongsTo
-    {
-        return $this->belongsTo(User::class);
     }
 
     public function category(): BelongsTo

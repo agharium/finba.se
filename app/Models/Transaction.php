@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\Purpose;
 use App\Enums\TransactionType;
+use App\Models\Concerns\BelongsToFinancialAccount;
 use App\Services\TitheEligibility;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -19,7 +20,7 @@ use Illuminate\Validation\ValidationException;
     'amount',
     'description',
     'date',
-    'user_id',
+    'financial_account_id', 'user_id',
     'category_id',
     'person_id',
     'geo_city_id',
@@ -31,25 +32,27 @@ use Illuminate\Validation\ValidationException;
 ])]
 class Transaction extends Model
 {
+    use BelongsToFinancialAccount;
     use HasUuids;
 
     protected static function booted(): void
     {
         static::saving(function (self $transaction): void {
-            if ($transaction->category_id && $transaction->isDirty(['category_id', 'user_id'])
-                && ! Category::query()->where('user_id', $transaction->user_id)->whereNull('archived_at')->whereKey($transaction->category_id)->exists()) {
+            if ($transaction->category_id && $transaction->isDirty(['category_id', 'financial_account_id'])
+                && ! Category::query()->where('financial_account_id', $transaction->financial_account_id)->whereNull('archived_at')->whereKey($transaction->category_id)->exists()) {
                 throw ValidationException::withMessages(['category_id' => 'Selecione uma categoria da sua conta.']);
             }
         });
 
         static::creating(function (self $transaction): void {
-            $transaction->tithe_eligible ??= TitheEligibility::categoryDefault(
-                $transaction->user_id, $transaction->category_id, $transaction->type,
+            $transaction->tithe_eligible ??= TitheEligibility::forCategory(
+                $transaction->category()->where('financial_account_id', $transaction->financial_account_id)->first(),
+                $transaction->type,
             );
         });
 
         static::updating(function (self $transaction): void {
-            if ($transaction->isDirty(['user_id', 'type', 'category_id', 'amount', 'date', 'status', 'tithe_eligible', 'tithe_calculation_id', 'deleted_at'])) {
+            if ($transaction->isDirty(['financial_account_id', 'type', 'category_id', 'amount', 'date', 'status', 'tithe_eligible', 'tithe_calculation_id', 'deleted_at'])) {
                 $transaction->guardTitheSnapshot();
             }
         });
@@ -61,8 +64,8 @@ class Transaction extends Model
         return $this->belongsToMany(TitheCalculation::class, 'tithe_calculation_items')
             ->wherePivotNull('released_at')
             ->whereIn('tithe_calculations.state', ['OPEN', 'COMPLETED'])
-            ->whereIn('tithe_calculations.user_id', self::query()
-                ->select('user_id')->whereColumn('transactions.id', 'tithe_calculation_items.transaction_id'));
+            ->whereIn('tithe_calculations.financial_account_id', self::query()
+                ->select('financial_account_id')->whereColumn('transactions.id', 'tithe_calculation_items.transaction_id'));
     }
 
     public function activeTitheDeliveries(): BelongsToMany
@@ -100,11 +103,6 @@ class Transaction extends Model
             'type' => TransactionType::class,
             'geo_city_id' => 'integer',
         ];
-    }
-
-    public function user(): BelongsTo
-    {
-        return $this->belongsTo(User::class);
     }
 
     public function category(): BelongsTo

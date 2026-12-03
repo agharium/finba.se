@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\CommitmentRecurrence;
 use App\Enums\CommitmentType;
+use App\Models\Concerns\BelongsToFinancialAccount;
 use App\Support\InstallmentDistributor;
 use Database\Factories\CommitmentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -17,7 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
-    'user_id',
+    'financial_account_id', 'user_id',
     'person_id',
     'loan_id',
     'recurring_transaction_id',
@@ -37,8 +38,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class Commitment extends Model
 {
     /** @use HasFactory<CommitmentFactory> */
-    use HasFactory;
+    use BelongsToFinancialAccount;
 
+    use HasFactory;
     use HasUuids;
     use SoftDeletes;
 
@@ -59,11 +61,6 @@ class Commitment extends Model
             'type' => CommitmentType::class,
             'recurrence' => CommitmentRecurrence::class,
         ];
-    }
-
-    public function user(): BelongsTo
-    {
-        return $this->belongsTo(User::class);
     }
 
     public function person(): BelongsTo

@@ -12,10 +12,14 @@ use App\Filament\Components\MoneyInput;
 use App\Filament\Forms\TitheEligibilityFields;
 use App\Filament\Resources\People\PersonResource;
 use App\Filament\Resources\Transactions\Pages\ManageTransactions;
+use App\Filament\Support\ActiveFinancialAccount;
+use App\Filament\Support\LastFinancialUpdate;
+use App\Filament\Support\SessionResource;
 use App\Models\Category;
 use App\Models\Loan;
 use App\Models\Person;
 use App\Models\Transaction;
+use App\Services\ContributionSettings;
 use App\Services\TitheEligibility;
 use App\Services\TransactionService;
 use App\Support\Geo\Support\GeoCityResolver;
@@ -41,7 +45,6 @@ use Filament\Forms\Components\Toggle;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
-use Filament\Resources\Resource;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -59,10 +62,14 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
-class TransactionResource extends Resource
+class TransactionResource extends SessionResource
 {
+    protected static bool $isScopedToTenant = false;
+
     protected static ?string $model = Transaction::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedWallet;
@@ -81,7 +88,7 @@ class TransactionResource extends Resource
     {
         return parent::getEloquentQuery()
             ->with(['category.parent', 'person', 'loan', 'installmentGroup'])
-            ->where('user_id', Auth::id());
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id);
     }
 
     public static function form(Schema $schema): Schema
@@ -108,7 +115,7 @@ class TransactionResource extends Resource
                         }
 
                         $parent = Category::query()
-                            ->where('user_id', Auth::id())
+                            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                             ->find($parentId);
 
                         if (! $parent || ! in_array($state, $parent->types ?? [])) {
@@ -191,7 +198,7 @@ class TransactionResource extends Resource
                     Select::make('person_id')
                         ->label('Pessoa')
                         ->options(fn (callable $get): array => Person::query()
-                            ->where('user_id', Auth::id())
+                            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                             ->when(
                                 $get('type'),
                                 fn (Builder $query, string $type) => $query->whereJsonContains('types', $type),
@@ -204,7 +211,7 @@ class TransactionResource extends Resource
                         ->nullable()
                         ->live()
                         ->required(fn (callable $get): bool => self::isReceivableLaterForm($get))
-                        ->visible(fn (): bool => (bool) Auth::user()?->hasAdvancedMode())
+                        ->visible(fn (): bool => ActiveFinancialAccount::hasAdvancedFeatures())
                         ->disabled(fn (callable $get): bool => blank($get('type')))
                         ->helperText(fn (callable $get): ?string => blank($get('type'))
                             ? 'Selecione o tipo para carregar as pessoas compatíveis.'
@@ -215,7 +222,7 @@ class TransactionResource extends Resource
                             }
 
                             $person = Person::query()
-                                ->where('user_id', Auth::id())
+                                ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                                 ->whereKey($state)
                                 ->first();
 
@@ -232,7 +239,7 @@ class TransactionResource extends Resource
                 ),
 
                 ...GeoFields::cascade(
-                    visible: fn (): bool => (bool) Auth::user()?->hasAdvancedMode(),
+                    visible: fn (): bool => ActiveFinancialAccount::hasAdvancedFeatures(),
                 ),
 
                 Select::make('parent_category_id')
@@ -240,7 +247,7 @@ class TransactionResource extends Resource
                     ->options(fn (callable $get, ?Transaction $record): array => Category::query()
                         ->where(fn (Builder $query) => $query->whereNull('archived_at')
                             ->orWhereKey($record?->category?->parent_id ?? $record?->category_id))
-                        ->where('user_id', Auth::id())
+                        ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                         ->whereNull('parent_id')
                         ->when(
                             $get('type'),
@@ -272,7 +279,7 @@ class TransactionResource extends Resource
                                     ->required()
                                     ->maxLength(255)
                                     ->rule(fn (callable $get) => Rule::unique('categories', 'name')
-                                        ->where('user_id', Auth::id())
+                                        ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                                         ->where(fn ($query) => $get('parent_id')
                                             ? $query->where('parent_id', $get('parent_id'))
                                             : $query->whereNull('parent_id')))
@@ -283,7 +290,7 @@ class TransactionResource extends Resource
                                 Select::make('parent_id')
                                     ->label('Categoria pai')
                                     ->options(fn (): array => Category::query()
-                                        ->where('user_id', Auth::id())
+                                        ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                                         ->whereNull('parent_id')
                                         ->whereNull('archived_at')
                                         ->whereJsonContains('types', $get('type'))
@@ -308,12 +315,11 @@ class TransactionResource extends Resource
                                 ...TitheEligibilityFields::category(),
                             ])
                             ->action(function (array $data, callable $set, callable $get): void {
-                                $category = Category::create([
+                                $category = ActiveFinancialAccount::context()->createRecord(Category::class, [
                                     'name' => $data['name'],
                                     'types' => $data['types'],
                                     'tithe_income_default' => $data['tithe_income_default'] ?? false,
                                     'tithe_expense_default' => $data['tithe_expense_default'] ?? false,
-                                    'user_id' => Auth::id(),
                                     'parent_id' => $data['parent_id'] ?? null,
                                 ]);
 
@@ -339,7 +345,7 @@ class TransactionResource extends Resource
                     ->label('Subcategoria')
                     ->options(fn (callable $get, ?Transaction $record): array => Category::query()
                         ->where(fn (Builder $query) => $query->whereNull('archived_at')->orWhereKey($record?->category_id))
-                        ->where('user_id', Auth::id())
+                        ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                         ->where('parent_id', $get('parent_category_id'))
                         ->orderBy('name')
                         ->pluck('name', 'id')
@@ -351,7 +357,7 @@ class TransactionResource extends Resource
                     ->dehydrated(false)
                     ->visible(fn (callable $get): bool => filled($get('parent_category_id'))
                         && Category::query()
-                            ->where('user_id', Auth::id())
+                            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                             ->where('parent_id', $get('parent_category_id'))
                             ->exists()
                     )
@@ -367,7 +373,7 @@ class TransactionResource extends Resource
                         }
 
                         $category = Category::query()
-                            ->where('user_id', Auth::id())
+                            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                             ->find($state);
 
                         $types = $category?->types ?? [];
@@ -390,7 +396,7 @@ class TransactionResource extends Resource
                     })
                     ->live()
                     ->dehydrated(false)
-                    ->visible(fn (callable $get): bool => (bool) Auth::user()?->hasAdvancedMode()
+                    ->visible(fn (callable $get): bool => ActiveFinancialAccount::hasAdvancedFeatures()
                         && filled($get('type'))
                         && ! self::isReceivableLaterForm($get)
                         && ! self::isInstallmentForm($get)
@@ -427,7 +433,7 @@ class TransactionResource extends Resource
                         }
 
                         return Loan::query()
-                            ->where('user_id', Auth::id())
+                            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                             ->where('status', LoanStatus::OPEN->value)
                             ->where('type', $loanType->value)
                             ->orderBy('description')
@@ -437,7 +443,7 @@ class TransactionResource extends Resource
                     ->searchable()
                     ->preload()
                     ->nullable()
-                    ->visible(fn (callable $get): bool => (bool) Auth::user()?->hasAdvancedMode()
+                    ->visible(fn (callable $get): bool => ActiveFinancialAccount::hasAdvancedFeatures()
                         && filled($get('type'))
                         && (bool) $get('has_loan')
                         && ! self::isReceivableLaterForm($get)
@@ -800,13 +806,13 @@ class TransactionResource extends Resource
             ->deferFilters(false)
             ->recordActions([
                 ActionGroup::make([
-                    ViewAction::make('mobileView')
+                    ViewAction::make('mobileView')->tap(LastFinancialUpdate::apply(...))
                         ->label('Visualizar'),
-                    EditAction::make('mobileEdit')
+                    EditAction::make('mobileEdit')->tap(LastFinancialUpdate::apply(...))
                         ->label('Editar')
                         ->mutateRecordDataUsing(fn (array $data): array => self::mutateTransactionRecordDataForForm($data))
                         ->mutateDataUsing(fn (array $data): array => self::mutateTransactionFormDataForSave($data))
-                        ->using(fn (Transaction $record, array $data): Transaction => app(TransactionService::class)->update($record, $data)),
+                        ->using(fn (Transaction $record, array $data): Transaction => app(TransactionService::class)->update(ActiveFinancialAccount::context(), $record, $data)),
                     DeleteAction::make('mobileDelete')
                         ->label('Excluir')
                         ->requiresConfirmation()
@@ -817,7 +823,7 @@ class TransactionResource extends Resource
                         ->before(function (Transaction $record): void {
                             self::guardGroupedInstallmentDeletion($record);
                         })
-                        ->using(fn (Transaction $record): bool => app(TransactionService::class)->delete($record)),
+                        ->using(fn (Transaction $record): bool => app(TransactionService::class)->delete(ActiveFinancialAccount::context(), $record)),
                 ])
                     ->icon('heroicon-m-ellipsis-vertical')
                     ->label('Ações')
@@ -826,17 +832,17 @@ class TransactionResource extends Resource
                     ->extraAttributes([
                         'class' => 'finba-mobile-actions-menu',
                     ]),
-                ViewAction::make()
+                ViewAction::make()->tap(LastFinancialUpdate::apply(...))
                     ->extraAttributes([
                         'class' => 'finba-desktop-record-action',
                     ]),
-                EditAction::make()
+                EditAction::make()->tap(LastFinancialUpdate::apply(...))
                     ->extraAttributes([
                         'class' => 'finba-desktop-record-action',
                     ])
                     ->mutateRecordDataUsing(fn (array $data): array => self::mutateTransactionRecordDataForForm($data))
                     ->mutateDataUsing(fn (array $data): array => self::mutateTransactionFormDataForSave($data))
-                    ->using(fn (Transaction $record, array $data): Transaction => app(TransactionService::class)->update($record, $data)),
+                    ->using(fn (Transaction $record, array $data): Transaction => app(TransactionService::class)->update(ActiveFinancialAccount::context(), $record, $data)),
                 DeleteAction::make()
                     ->extraAttributes([
                         'class' => 'finba-desktop-record-action',
@@ -849,7 +855,7 @@ class TransactionResource extends Resource
                     ->before(function (Transaction $record): void {
                         self::guardGroupedInstallmentDeletion($record);
                     })
-                    ->using(fn (Transaction $record): bool => app(TransactionService::class)->delete($record)),
+                    ->using(fn (Transaction $record): bool => app(TransactionService::class)->delete(ActiveFinancialAccount::context(), $record)),
             ]);
 
         // ->toolbarActions([
@@ -882,7 +888,7 @@ class TransactionResource extends Resource
             $data['has_loan'] = true;
 
             $loan = Loan::query()
-                ->where('user_id', Auth::id())
+                ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
                 ->find($data['loan_id']);
 
             $data['loan_link_kind'] = $loan?->type === LoanType::RECEIVABLE
@@ -902,7 +908,19 @@ class TransactionResource extends Resource
 
     public static function mutateTransactionFormDataForSave(array $data): array
     {
-        if (Auth::user()?->hasAdvancedMode()) {
+        $context = ActiveFinancialAccount::context();
+        $references = [
+            'category_id' => Category::class, 'parent_category_id' => Category::class,
+            'child_category_id' => Category::class, 'person_id' => Person::class, 'loan_id' => Loan::class,
+        ];
+        foreach ($references as $field => $model) {
+            if (filled($id = $data[$field] ?? null)
+                && (! is_string($id) || ! Str::isUuid($id) || ! $context->records($model)->whereKey($id)->exists())) {
+                throw ValidationException::withMessages(["mountedActions.0.data.{$field}" => 'Selecione um registro da conta ativa.']);
+            }
+        }
+
+        if (ActiveFinancialAccount::hasAdvancedFeatures()) {
             $data['geo_city_id'] = app(GeoCityResolver::class)->resolveForPersistence($data, required: false);
         } else {
             $data['geo_city_id'] = null;
@@ -971,7 +989,7 @@ class TransactionResource extends Resource
 
     public static function makeViewAction(string $name = 'view'): ViewAction
     {
-        return ViewAction::make($name)
+        return ViewAction::make($name)->tap(LastFinancialUpdate::apply(...))
             ->schema(fn (Schema $schema): Schema => static::infolist($schema))
             ->model(static::getModel())
             ->recordTitleAttribute(static::$recordTitleAttribute)
@@ -1050,7 +1068,7 @@ class TransactionResource extends Resource
             'counterparty' => collect([$person, $categoryPath])
                 ->filter()
                 ->implode(' • ') ?: '-',
-            'purpose' => Auth::user()?->isTither() ? self::formatPurpose($record->purpose) : null,
+            'purpose' => ($record->financialAccount && ContributionSettings::for(ActiveFinancialAccount::context()->account)['enabled']) ? self::formatPurpose($record->purpose) : null,
             'type' => TransactionType::fromState($record->type)?->value,
             'type_icon' => TransactionType::fromState($record->type) === TransactionType::INCOME ? '+' : '-',
             'type_label' => self::formatType($record->type),
@@ -1084,7 +1102,7 @@ class TransactionResource extends Resource
     private static function availableYearOptions(): array
     {
         return Transaction::query()
-            ->where('user_id', Auth::id())
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
             ->whereNotNull('date')
             ->pluck('date')
             ->map(fn ($date): int => Carbon::parse($date)->year)
@@ -1097,7 +1115,7 @@ class TransactionResource extends Resource
     private static function availableMonthOptions(null|int|string $year = null): array
     {
         return Transaction::query()
-            ->where('user_id', Auth::id())
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
             ->whereNotNull('date')
             ->when(
                 filled($year),
@@ -1114,7 +1132,7 @@ class TransactionResource extends Resource
     private static function parentCategoryOptions(): array
     {
         return Category::query()
-            ->where('user_id', Auth::id())
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
             ->whereNull('parent_id')
             ->orderBy('name')
             ->pluck('name', 'id')
@@ -1127,7 +1145,7 @@ class TransactionResource extends Resource
     private static function categoryAndDescendantIds(string $categoryId): array
     {
         $categories = Category::query()
-            ->where('user_id', Auth::id())
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
             ->get(['id', 'parent_id']);
 
         if (! $categories->contains('id', $categoryId)) {
@@ -1157,7 +1175,7 @@ class TransactionResource extends Resource
     private static function personOptions(): array
     {
         return Person::query()
-            ->where('user_id', Auth::id())
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
             ->orderBy('name')
             ->pluck('name', 'id')
             ->all();
@@ -1171,7 +1189,7 @@ class TransactionResource extends Resource
     private static function cityOptions(): array
     {
         $ids = Transaction::query()
-            ->where('user_id', Auth::id())
+            ->where('financial_account_id', ActiveFinancialAccount::context()->account->id)
             ->whereNotNull('geo_city_id')
             ->distinct()
             ->orderBy('geo_city_id')
@@ -1197,7 +1215,7 @@ class TransactionResource extends Resource
 
     private static function applyTitheDefault(?string $categoryId, ?string $type, callable $set): void
     {
-        $set('tithe_eligible', TitheEligibility::categoryDefault(Auth::id(), $categoryId, $type));
+        $set('tithe_eligible', TitheEligibility::forContext(ActiveFinancialAccount::context(), $categoryId, $type));
         $set('tithe_eligibility_changed', true);
     }
 
@@ -1205,7 +1223,7 @@ class TransactionResource extends Resource
     {
         $user = Auth::user();
 
-        return (bool) $user?->usesAccountsReceivable();
+        return $user !== null && ActiveFinancialAccount::context()->usesAccountsReceivable();
     }
 
     private static function resolveLoanTypeForTransactionForm(callable $get): ?LoanType

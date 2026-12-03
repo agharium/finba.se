@@ -9,6 +9,7 @@ use App\Models\Loan;
 use App\Models\Person;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\FinancialAccountContext;
 use App\Services\ReceivableSaleService;
 use App\Services\TransactionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -17,7 +18,7 @@ uses(RefreshDatabase::class);
 
 function createReceivableUser(array $settings = []): User
 {
-    return User::query()->create([
+    return User::factory()->create([
         'name' => 'Receivable User',
         'email' => fake()->unique()->safeEmail(),
         'password' => 'password',
@@ -38,7 +39,7 @@ function receivableFormData(User $user, Person $person, array $overrides = []): 
         'amount' => 250.50,
         'description' => 'Venda de produtos',
         'person_id' => $person->id,
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
         'status' => 'PAID',
         'date' => now()->toDateString(),
     ], $overrides);
@@ -49,7 +50,7 @@ function createPerson(User $user, array $attributes = []): Person
     return Person::query()->create(array_merge([
         'name' => fake()->name(),
         'types' => ['CONTACT'],
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
     ], $attributes));
 }
 
@@ -58,7 +59,7 @@ it('creates a receivable loan when payment mode is later', function () {
     $person = createPerson($user);
 
     $loan = app(ReceivableSaleService::class)->create(
-        $user,
+        FinancialAccountContext::forPersonalAccount($user),
         receivableFormData($user, $person),
     );
 
@@ -78,7 +79,7 @@ it('does not create a transaction for receivable sales', function () {
     $person = createPerson($user);
 
     app(ReceivableSaleService::class)->create(
-        $user,
+        FinancialAccountContext::forPersonalAccount($user),
         receivableFormData($user, $person),
     );
 
@@ -90,7 +91,7 @@ it('uses default description when receivable sale has no description', function 
     $person = createPerson($user);
 
     $loan = app(ReceivableSaleService::class)->create(
-        $user,
+        FinancialAccountContext::forPersonalAccount($user),
         receivableFormData($user, $person, ['description' => null]),
     );
 
@@ -106,7 +107,7 @@ it('still creates a transaction for immediate income', function () {
             'payment_mode' => IncomePaymentMode::NOW->value,
             'amount' => 180,
             'description' => 'Receita imediata',
-            'user_id' => $user->id,
+            'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
             'status' => 'PAID',
             'date' => now()->toDateString(),
         ]),
@@ -123,7 +124,7 @@ it('persists person_id on receivable loans', function () {
     $person = createPerson($user, ['name' => 'Cliente A']);
 
     app(ReceivableSaleService::class)->create(
-        $user,
+        FinancialAccountContext::forPersonalAccount($user),
         receivableFormData($user, $person),
     );
 
@@ -138,7 +139,7 @@ it('stores receivable value in original_amount', function () {
     $person = createPerson($user);
 
     app(ReceivableSaleService::class)->create(
-        $user,
+        FinancialAccountContext::forPersonalAccount($user),
         receivableFormData($user, $person, ['amount' => 999.99]),
     );
 
@@ -146,7 +147,7 @@ it('stores receivable value in original_amount', function () {
 });
 
 it('blocks receivable sales for users without accounts receivable', function () {
-    $user = User::query()->create([
+    $user = User::factory()->create([
         'name' => 'Basic User',
         'email' => fake()->unique()->safeEmail(),
         'password' => 'password',
@@ -160,7 +161,7 @@ it('blocks receivable sales for users without accounts receivable', function () 
     $person = createPerson($user);
 
     expect(fn () => app(ReceivableSaleService::class)->create(
-        $user,
+        FinancialAccountContext::forPersonalAccount($user),
         receivableFormData($user, $person),
     ))->toThrow(ReceivableSaleException::class, 'Vendas a prazo não estão habilitadas para este usuário.');
 
@@ -171,7 +172,7 @@ it('requires a person for receivable sales', function () {
     $user = createReceivableUser();
 
     expect(fn () => app(ReceivableSaleService::class)->create(
-        $user,
+        FinancialAccountContext::forPersonalAccount($user),
         receivableFormData($user, createPerson($user), ['person_id' => null]),
     ))->toThrow(ReceivableSaleException::class, 'Selecione uma pessoa para criar a conta a receber.');
 });
@@ -181,7 +182,7 @@ it('requires a positive amount for receivable sales', function () {
     $person = createPerson($user);
 
     expect(fn () => app(ReceivableSaleService::class)->create(
-        $user,
+        FinancialAccountContext::forPersonalAccount($user),
         receivableFormData($user, $person, ['amount' => 0]),
     ))->toThrow(ReceivableSaleException::class, 'Informe um valor válido para a venda a prazo.');
 });

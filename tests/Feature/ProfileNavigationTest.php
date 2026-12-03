@@ -6,6 +6,7 @@ use App\Filament\Resources\People\PersonResource;
 use App\Models\Category;
 use App\Models\User;
 use App\Services\ContributionClassification;
+use App\Services\FinancialAccountContext;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
@@ -20,7 +21,7 @@ beforeEach(function (): void {
 
 function profileNavigationUser(array $settings = []): User
 {
-    $user = User::query()->create([
+    $user = User::factory()->create([
         'name' => 'Profile Navigation User',
         'email' => fake()->unique()->safeEmail(),
         'password' => 'password',
@@ -45,8 +46,9 @@ it('clears accounts receivable in profile form when advanced mode is disabled', 
         'accounts_receivable' => true,
     ]);
 
-    Livewire::actingAs($user)
-        ->test(Profile::class)
+    $this->actingAs($user);
+
+    Livewire::test(Profile::class)
         ->set('data.advanced', false)
         ->assertSet('data.accounts_receivable', false);
 });
@@ -54,8 +56,9 @@ it('clears accounts receivable in profile form when advanced mode is disabled', 
 it('redirects with full reload after profile save', function () {
     $user = profileNavigationUser(['advanced' => false]);
 
-    Livewire::actingAs($user)
-        ->test(Profile::class)
+    $this->actingAs($user);
+
+    Livewire::test(Profile::class)
         ->set('data.advanced', true)
         ->set('data.accounts_receivable', true)
         ->call('save')
@@ -70,7 +73,7 @@ it('redirects with full reload after profile save', function () {
 it('reflects advanced navigation visibility after profile settings change', function () {
     $user = profileNavigationUser(['advanced' => false]);
 
-    auth()->setUser($user);
+    $this->actingAs($user);
 
     expect(PersonResource::shouldRegisterNavigation())->toBeFalse()
         ->and(LoanResource::shouldRegisterNavigation())->toBeFalse();
@@ -83,7 +86,9 @@ it('reflects advanced navigation visibility after profile settings change', func
         ],
     ]);
 
-    auth()->setUser($user->fresh());
+    $account = $user->personalFinancialAccount();
+    $account->update(['settings' => [...$account->settings, 'accounts_receivable' => true]]);
+    $this->actingAs($user->fresh());
 
     expect(PersonResource::shouldRegisterNavigation())->toBeTrue()
         ->and(LoanResource::shouldRegisterNavigation())->toBeTrue();
@@ -116,7 +121,7 @@ it('hides accounts receivable navigation when child flag is disabled', function 
         'accounts_receivable' => false,
     ]);
 
-    auth()->setUser($user);
+    $this->actingAs($user);
 
     expect(LoanResource::shouldRegisterNavigation())->toBeFalse();
 });
@@ -124,8 +129,9 @@ it('hides accounts receivable navigation when child flag is disabled', function 
 it('shows tither state from refreshed user after profile save', function () {
     $user = profileNavigationUser(['tither' => false]);
 
-    Livewire::actingAs($user)
-        ->test(Profile::class)
+    $this->actingAs($user);
+
+    Livewire::test(Profile::class)
         ->set('data.contributions.enabled', true)
         ->call('save')
         ->assertRedirect(Profile::getUrl());
@@ -136,26 +142,31 @@ it('shows tither state from refreshed user after profile save', function () {
 it('saves contribution categories and preserves their classification when turning tracking off', function () {
     $user = profileNavigationUser(['tither' => true]);
     $category = Category::query()->create([
-        'user_id' => $user->id, 'name' => 'Doações', 'types' => ['EXPENSE'],
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id, 'name' => 'Doações', 'types' => ['EXPENSE'],
     ]);
 
-    Livewire::actingAs($user)->test(Profile::class)
+    $this->actingAs($user);
+
+    Livewire::test(Profile::class)
         ->assertSet('data.contributions.offerings', true)
         ->set('data.classification.OFFERING', [$category->id])
         ->call('save')->assertHasNoErrors()->assertRedirect(Profile::getUrl());
 
-    Livewire::actingAs($user->fresh())->test(Profile::class)
+    $this->actingAs($user->fresh());
+
+    Livewire::test(Profile::class)
         ->set('data.contributions.enabled', false)
         ->call('save')->assertRedirect(Profile::getUrl());
 
     expect($user->fresh()->isTither())->toBeFalse()
-        ->and(app(ContributionClassification::class)->explicitFor($user))
+        ->and(app(ContributionClassification::class)->explicitFor(FinancialAccountContext::forPersonalAccount($user)))
         ->toBe([$category->id => 'OFFERING']);
 });
 
 it('shows the offering goal only with the module and offerings enabled', function () {
     $user = profileNavigationUser();
-    Livewire::actingAs($user)->test(Profile::class)
+    $this->actingAs($user);
+    Livewire::test(Profile::class)
         ->assertDontSee('Acompanhar ofertas')
         ->assertDontSee('Gênesis')
         ->set('data.contributions.enabled', true)
@@ -172,24 +183,27 @@ it('saves multiple expense categories for each contribution modality and rejects
     foreach (['TITHE', 'OFFERING', 'FIRSTFRUITS'] as $modality) {
         for ($index = 1; $index <= 2; $index++) {
             $values[$modality][] = Category::query()->create([
-                'user_id' => $user->id, 'name' => $modality.$index, 'types' => ['EXPENSE'],
+                'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id, 'name' => $modality.$index, 'types' => ['EXPENSE'],
             ])->id;
         }
     }
 
-    $profile = Livewire::actingAs($user)->test(Profile::class);
+    $this->actingAs($user);
+
+    $profile = Livewire::test(Profile::class);
     foreach ($values as $modality => $ids) {
         $profile->set('data.classification.'.$modality, $ids);
     }
     $profile->call('save')->assertHasNoErrors()->assertRedirect(Profile::getUrl());
     $classification = app(ContributionClassification::class);
-    expect($classification->explicitFor($user))->toHaveCount(6);
+    expect($classification->explicitFor(FinancialAccountContext::forPersonalAccount($user)))->toHaveCount(6);
 
-    $income = Category::query()->create(['user_id' => $user->id, 'name' => 'Receita', 'types' => ['INCOME']]);
-    expect(fn () => $classification->save($user, ['TITHE' => [$income->id]]))
+    $income = Category::query()->create(['financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id, 'name' => 'Receita', 'types' => ['INCOME']]);
+    expect(fn () => $classification->save(FinancialAccountContext::forPersonalAccount($user), ['TITHE' => [$income->id]]))
         ->toThrow(ValidationException::class);
-    Livewire::actingAs($user->fresh())->test(Profile::class)
+    $this->actingAs($user->fresh());
+    Livewire::test(Profile::class)
         ->set('data.classification.OFFERING', $values['TITHE'])
         ->call('save')->assertHasErrors();
-    expect($classification->explicitFor($user))->toHaveCount(6);
+    expect($classification->explicitFor(FinancialAccountContext::forPersonalAccount($user)))->toHaveCount(6);
 });

@@ -7,7 +7,6 @@ use App\Models\Commitment;
 use App\Models\Transaction;
 use App\Support\InstallmentDistributor;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 class CommitmentAllocationService
 {
@@ -15,63 +14,71 @@ class CommitmentAllocationService
      * Allocate part of a real Transaction toward satisfying a Commitment.
      * Never mutates the Transaction amount.
      */
-    public function allocate(Commitment $commitment, Transaction $transaction, string|float|int $amount): void
+    public function allocate(FinancialAccountContext $context, Commitment $commitment, Transaction $transaction, string|float|int $amount): void
     {
-        $formatted = InstallmentDistributor::formatAmount($amount);
+        $context->write(function () use ($context, $commitment, $transaction, $amount): void {
+            $formatted = InstallmentDistributor::formatAmount($amount);
 
-        if (bccomp($formatted, '0.00', 2) !== 1) {
-            throw CommitmentAllocationException::amountRequired();
-        }
+            if (bccomp($formatted, '0.00', 2) !== 1) {
+                throw CommitmentAllocationException::amountRequired();
+            }
 
-        if ($commitment->user_id !== $transaction->user_id) {
-            throw CommitmentAllocationException::ownershipMismatch();
-        }
+            if ($commitment->financial_account_id !== $transaction->financial_account_id) {
+                throw CommitmentAllocationException::ownershipMismatch();
+            }
 
-        if (
-            filled($commitment->loan_id)
-            && filled($transaction->loan_id)
-            && $commitment->loan_id !== $transaction->loan_id
-        ) {
-            throw CommitmentAllocationException::loanMismatch();
-        }
+            $context->assertRecord($commitment);
+            $context->assertRecord($transaction);
+            $commitment->refresh();
+            $transaction->refresh();
 
-        $commitmentRemaining = $commitment->remainingAmount();
+            if (
+                filled($commitment->loan_id)
+                && filled($transaction->loan_id)
+                && $commitment->loan_id !== $transaction->loan_id
+            ) {
+                throw CommitmentAllocationException::loanMismatch();
+            }
 
-        if (bccomp($formatted, $commitmentRemaining, 2) === 1) {
-            throw CommitmentAllocationException::exceedsCommitmentRemaining();
-        }
+            $commitmentRemaining = $commitment->remainingAmount();
 
-        $transactionUnallocated = $this->unallocatedAmount($transaction);
+            if (bccomp($formatted, $commitmentRemaining, 2) === 1) {
+                throw CommitmentAllocationException::exceedsCommitmentRemaining();
+            }
 
-        if (bccomp($formatted, $transactionUnallocated, 2) === 1) {
-            throw CommitmentAllocationException::exceedsTransactionUnallocated();
-        }
+            $transactionUnallocated = $this->unallocatedAmount($context, $transaction);
 
-        $existing = $commitment->transactions()
-            ->where('transactions.id', $transaction->id)
-            ->first();
+            if (bccomp($formatted, $transactionUnallocated, 2) === 1) {
+                throw CommitmentAllocationException::exceedsTransactionUnallocated();
+            }
 
-        if ($existing !== null) {
-            $newPivotAmount = bcadd(
-                InstallmentDistributor::formatAmount($existing->pivot->amount),
-                $formatted,
-                2,
-            );
+            $existing = $commitment->transactions()
+                ->where('transactions.id', $transaction->id)
+                ->first();
 
-            $commitment->transactions()->updateExistingPivot($transaction->id, [
-                'amount' => $newPivotAmount,
+            if ($existing !== null) {
+                $newPivotAmount = bcadd(
+                    InstallmentDistributor::formatAmount($existing->pivot->amount),
+                    $formatted,
+                    2,
+                );
+
+                $commitment->transactions()->updateExistingPivot($transaction->id, [
+                    'amount' => $newPivotAmount,
+                ]);
+
+                return;
+            }
+
+            $commitment->transactions()->attach($transaction->id, [
+                'amount' => $formatted,
             ]);
-
-            return;
-        }
-
-        $commitment->transactions()->attach($transaction->id, [
-            'amount' => $formatted,
-        ]);
+        });
     }
 
-    public function unallocatedAmount(Transaction $transaction): string
+    public function unallocatedAmount(FinancialAccountContext $context, Transaction $transaction): string
     {
+        $context->assertRecord($transaction);
         $allocated = $transaction->commitments()
             ->withTrashed()
             ->sum('commitment_transaction.amount');
@@ -91,15 +98,22 @@ class CommitmentAllocationService
      *
      * @return Collection<int, array{commitment: Commitment, amount: string}>
      */
-    public function allocateTowardLoan(Transaction $transaction, ?Commitment $preferred = null): Collection
+    public function allocateTowardLoan(FinancialAccountContext $context, Transaction $transaction, ?Commitment $preferred = null): Collection
     {
+        $context->assertRecord($transaction);
+        $transaction->refresh();
+        if ($preferred !== null) {
+            $context->assertRecord($preferred);
+            $preferred->refresh();
+        }
+
         if ($transaction->loan_id === null) {
             return collect();
         }
 
-        return DB::transaction(function () use ($transaction, $preferred): Collection {
+        return $context->write(function () use ($context, $transaction, $preferred): Collection {
             $allocations = collect();
-            $remaining = $this->unallocatedAmount($transaction);
+            $remaining = $this->unallocatedAmount($context, $transaction);
 
             if (bccomp($remaining, '0.00', 2) !== 1) {
                 return $allocations;
@@ -135,7 +149,7 @@ class CommitmentAllocationService
                     continue;
                 }
 
-                $this->allocate($commitment, $transaction, $apply);
+                $this->allocate($context, $commitment, $transaction, $apply);
                 $allocations->push([
                     'commitment' => $commitment->fresh(),
                     'amount' => $apply,

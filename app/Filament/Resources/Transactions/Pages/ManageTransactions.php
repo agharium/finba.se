@@ -7,6 +7,7 @@ use App\Enums\TransactionEntryMode;
 use App\Enums\TransactionType;
 use App\Filament\Concerns\ConfiguresMobileCreateFab;
 use App\Filament\Resources\Transactions\TransactionResource;
+use App\Filament\Support\ActiveFinancialAccount;
 use App\Services\LocationDefaultsService;
 use App\Services\TransactionService;
 use App\Support\Geo\Support\GeoCityResolver;
@@ -51,7 +52,7 @@ class ManageTransactions extends ManageRecords
                     })
                     ->mutateFormDataUsing(fn (array $data): array => TransactionResource::mutateTransactionFormDataForSave($data))
                     ->using(function (array $data): Model {
-                        $result = app(TransactionService::class)->create(auth()->user(), $data);
+                        $result = app(TransactionService::class)->create(ActiveFinancialAccount::context(), $data);
 
                         if ($result->isReceivableSale) {
                             Notification::make()

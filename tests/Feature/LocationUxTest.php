@@ -4,6 +4,7 @@ use App\Filament\Forms\UserPreferenceFormFields;
 use App\Filament\Pages\Profile;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\FinancialAccountContext;
 use App\Services\LocationDefaultsService;
 use App\Services\UserPreferencesService;
 use App\Support\Geo\Contracts\GeoContract;
@@ -24,7 +25,7 @@ beforeEach(function (): void {
 
 function locationUxUser(array $overrides = []): User
 {
-    return User::query()->create(array_merge([
+    return User::factory()->create(array_merge([
         'name' => 'Location UX User',
         'email' => fake()->unique()->safeEmail(),
         'password' => 'password',
@@ -40,8 +41,9 @@ it('initializes internal country as BR for pt_BR when absent', function () {
         'settings' => ['advanced' => true, 'locale' => 'pt_BR'],
     ]);
 
-    Livewire::actingAs($user)
-        ->test(Profile::class)
+    $this->actingAs($user);
+
+    Livewire::test(Profile::class)
         ->assertSet('data.geo_country_code', 'BR');
 });
 
@@ -51,8 +53,9 @@ it('renders profile location fields without the geo unavailable helper', functio
         'settings' => ['advanced' => true, 'locale' => 'pt_BR'],
     ]);
 
-    Livewire::actingAs($user)
-        ->test(Profile::class)
+    $this->actingAs($user);
+
+    Livewire::test(Profile::class)
         ->assertSuccessful()
         ->assertDontSee('Catálogo geográfico temporariamente indisponível')
         ->assertDontSee('credenciais Geo inválidas')
@@ -87,8 +90,9 @@ it('exposes GeoFields cascade with geo prefixed names', function () {
 it('persists external geo city id from profile save', function () {
     $user = locationUxUser(['geo_city_id' => null, 'timezone' => null]);
 
-    Livewire::actingAs($user)
-        ->test(Profile::class)
+    $this->actingAs($user);
+
+    Livewire::test(Profile::class)
         ->set('data.locale', 'pt_BR')
         ->set('data.geo_country_code', 'BR')
         ->set('data.geo_region_id', 2021)
@@ -105,7 +109,7 @@ it('persists external geo city id from profile save', function () {
 it('persists geo city id through UserPreferencesService', function () {
     $user = locationUxUser(['geo_city_id' => null]);
 
-    app(UserPreferencesService::class)->persistPreferences($user, [
+    app(UserPreferencesService::class)->persistPreferences(FinancialAccountContext::forPersonalAccount($user), [
         'locale' => 'pt_BR',
         'geo_country_code' => 'BR',
         'geo_region_id' => 2021,
@@ -121,8 +125,9 @@ it('persists geo city id through UserPreferencesService', function () {
 it('resets city when profile region changes', function () {
     $user = locationUxUser(['geo_city_id' => 1001]);
 
-    Livewire::actingAs($user)
-        ->test(Profile::class)
+    $this->actingAs($user);
+
+    Livewire::test(Profile::class)
         ->set('data.geo_city_id', 1001)
         ->set('data.geo_region_id', 2022)
         ->assertSet('data.geo_city_id', null);
@@ -134,8 +139,9 @@ it('does not overwrite an existing saved country when locale changes', function 
         'settings' => ['advanced' => true, 'locale' => 'pt_BR'],
     ]);
 
-    Livewire::actingAs($user)
-        ->test(Profile::class)
+    $this->actingAs($user);
+
+    Livewire::test(Profile::class)
         ->set('data.locale', 'en')
         ->set('data.geo_country_code', 'BR')
         ->set('data.geo_region_id', 2021)
@@ -170,7 +176,7 @@ it('preserves saved geo city id when geo api fails during form hydration', funct
     $user = locationUxUser(['geo_city_id' => 1001]);
 
     fakeGeoContractApi();
-    app(UserPreferencesService::class)->defaultFormState($user);
+    app(UserPreferencesService::class)->defaultFormState(FinancialAccountContext::forPersonalAccount($user));
 
     Http::fake([
         'geo.test/v1/cities/1001' => Http::response(['error' => 'down'], 503),
@@ -179,7 +185,7 @@ it('preserves saved geo city id when geo api fails during form hydration', funct
     app()->forgetInstance(GeoClient::class);
     app()->forgetInstance(GeoContract::class);
 
-    $state = app(UserPreferencesService::class)->defaultFormState($user);
+    $state = app(UserPreferencesService::class)->defaultFormState(FinancialAccountContext::forPersonalAccount($user));
 
     expect($state['geo_city_id'])->toBe(1001)
         ->and($user->fresh()->geo_city_id)->toBe(1001);
@@ -195,7 +201,7 @@ it('keeps existing transaction geo city id on edit', function () {
     $user = locationUxUser(['geo_city_id' => 1002]);
 
     $transaction = Transaction::query()->create([
-        'user_id' => $user->id,
+        'financial_account_id' => $user->personalFinancialAccount()->id, 'user_id' => $user->id,
         'type' => 'EXPENSE',
         'amount' => 25,
         'status' => 'PAID',

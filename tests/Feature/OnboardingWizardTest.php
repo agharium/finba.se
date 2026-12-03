@@ -4,6 +4,7 @@ use App\Filament\Pages\Dashboard;
 use App\Filament\Resources\Loans\LoanResource;
 use App\Filament\Resources\People\PersonResource;
 use App\Models\User;
+use App\Services\FinancialAccountContext;
 use App\Services\LocationDefaultsService;
 use App\Services\UserPreferencesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -18,7 +19,7 @@ beforeEach(function (): void {
 
 function onboardingUser(array $overrides = []): User
 {
-    return User::query()->create(array_merge([
+    return User::factory()->create(array_merge([
         'name' => 'Onboarding User',
         'email' => fake()->unique()->safeEmail(),
         'password' => 'password',
@@ -64,8 +65,9 @@ function submitOnboardingWizard($component, User $user, array $overrides = [])
 it('shows onboarding automatically for a new user on the dashboard', function () {
     $user = onboardingUser();
 
-    Livewire::actingAs($user)
-        ->test(Dashboard::class)
+    $this->actingAs($user);
+
+    Livewire::test(Dashboard::class)
         ->assertActionMounted('onboarding');
 });
 
@@ -74,16 +76,18 @@ it('does not show onboarding after completion', function () {
         'onboarding_completed_at' => now(),
     ]);
 
-    Livewire::actingAs($user)
-        ->test(Dashboard::class)
+    $this->actingAs($user);
+
+    Livewire::test(Dashboard::class)
         ->assertSet('mountedActions', []);
 });
 
 it('stores BR internally when onboarding locale is pt_BR', function () {
     $user = onboardingUser();
 
+    $this->actingAs($user);
     submitOnboardingWizard(
-        Livewire::actingAs($user)->test(Dashboard::class),
+        Livewire::test(Dashboard::class),
         $user,
     )->assertRedirect(Dashboard::getUrl());
 
@@ -93,8 +97,9 @@ it('stores BR internally when onboarding locale is pt_BR', function () {
 it('persists external geo city id from onboarding', function () {
     $user = onboardingUser();
 
+    $this->actingAs($user);
     submitOnboardingWizard(
-        Livewire::actingAs($user)->test(Dashboard::class),
+        Livewire::test(Dashboard::class),
         $user,
         ['geo_city_id' => 1001],
     )->assertRedirect(Dashboard::getUrl());
@@ -108,8 +113,9 @@ it('persists external geo city id from onboarding', function () {
 it('persists the same external geo city id when selected again', function () {
     $user = onboardingUser(['geo_city_id' => 1001]);
 
+    $this->actingAs($user);
     submitOnboardingWizard(
-        Livewire::actingAs($user)->test(Dashboard::class),
+        Livewire::test(Dashboard::class),
         $user,
         ['geo_city_id' => 1001],
     )->assertRedirect(Dashboard::getUrl());
@@ -120,8 +126,9 @@ it('persists the same external geo city id when selected again', function () {
 it('clears accounts receivable in onboarding when advanced mode is disabled', function () {
     $user = onboardingUser();
 
-    Livewire::actingAs($user)
-        ->test(Dashboard::class)
+    $this->actingAs($user);
+
+    Livewire::test(Dashboard::class)
         ->mountAction('onboarding')
         ->setActionData([
             'advanced' => true,
@@ -138,8 +145,9 @@ it('clears accounts receivable in onboarding when advanced mode is disabled', fu
 it('saves accounts receivable only when advanced mode is enabled', function () {
     $user = onboardingUser();
 
+    $this->actingAs($user);
     submitOnboardingWizard(
-        Livewire::actingAs($user)->test(Dashboard::class),
+        Livewire::test(Dashboard::class),
         $user,
         [
             'advanced' => true,
@@ -156,8 +164,9 @@ it('saves accounts receivable only when advanced mode is enabled', function () {
 it('saves onboarding completion timestamp', function () {
     $user = onboardingUser();
 
+    $this->actingAs($user);
     submitOnboardingWizard(
-        Livewire::actingAs($user)->test(Dashboard::class),
+        Livewire::test(Dashboard::class),
         $user,
     )->assertRedirect(Dashboard::getUrl());
 
@@ -168,14 +177,14 @@ it('reflects enabled features in navigation after onboarding completion', functi
     $user = onboardingUser();
     $preferences = app(UserPreferencesService::class);
 
-    $preferences->completeOnboarding($user, onboardingCompletionData([
+    $preferences->completeOnboarding(FinancialAccountContext::forPersonalAccount($user), onboardingCompletionData([
         'advanced' => true,
         'accounts_receivable' => true,
         'contributions' => ['enabled' => true, 'tithes' => true],
         'geo_city_id' => 1001,
     ]));
 
-    auth()->setUser($user->fresh());
+    $this->actingAs($user->fresh());
 
     expect(PersonResource::shouldRegisterNavigation())->toBeTrue()
         ->and(LoanResource::shouldRegisterNavigation())->toBeTrue();
@@ -184,8 +193,9 @@ it('reflects enabled features in navigation after onboarding completion', functi
 it('does not mark onboarding complete when skipping', function () {
     $user = onboardingUser();
 
-    Livewire::actingAs($user)
-        ->test(Dashboard::class)
+    $this->actingAs($user);
+
+    Livewire::test(Dashboard::class)
         ->set('onboardingSkippedThisVisit', true)
         ->call('unmountAction');
 
@@ -195,8 +205,9 @@ it('does not mark onboarding complete when skipping', function () {
 it('does not reopen onboarding in the same visit after skipping', function () {
     $user = onboardingUser();
 
-    $component = Livewire::actingAs($user)
-        ->test(Dashboard::class)
+    $this->actingAs($user);
+
+    $component = Livewire::test(Dashboard::class)
         ->set('onboardingSkippedThisVisit', true)
         ->call('unmountAction');
 
@@ -210,7 +221,7 @@ it('assigns external geo city id per user during onboarding', function () {
     $otherUser = onboardingUser(['email' => fake()->unique()->safeEmail()]);
     $otherUser->update(['geo_city_id' => 1002]);
 
-    app(UserPreferencesService::class)->completeOnboarding($user, onboardingCompletionData([
+    app(UserPreferencesService::class)->completeOnboarding(FinancialAccountContext::forPersonalAccount($user), onboardingCompletionData([
         'geo_city_id' => 1001,
     ]));
 
@@ -222,14 +233,15 @@ it('assigns external geo city id per user during onboarding', function () {
 
 it('starts contributions disabled and persists the optional modalities in the existing wizard', function () {
     $user = onboardingUser();
-    $component = Livewire::actingAs($user)->test(Dashboard::class)
+    $this->actingAs($user);
+    $component = Livewire::test(Dashboard::class)
         ->assertSet('mountedActions.0.data.contributions.enabled', false);
 
     submitOnboardingWizard($component, $user, [
         'contributions' => ['enabled' => true, 'tithes' => false, 'offerings' => true, 'offering_goal' => true, 'firstfruits' => false],
     ])->assertRedirect(Dashboard::getUrl());
 
-    expect($user->fresh()->settings['contributions'])->toMatchArray([
+    expect($user->personalFinancialAccount()->settings['contributions'])->toMatchArray([
         'enabled' => true, 'tithes' => false, 'offerings' => true, 'offering_goal' => true, 'firstfruits' => false,
     ]);
 });

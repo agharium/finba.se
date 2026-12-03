@@ -71,3 +71,11 @@ MOBILE CREATE FAB (all resources)
         transform: translateY(20px) !important;
     }
 }
+
+.finba-contribution-modality {
+    padding-inline-start: 1.5rem;
+}
+
+.finba-contribution-detail {
+    padding-inline-start: 3rem;
+}

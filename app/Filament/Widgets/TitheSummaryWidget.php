@@ -41,9 +41,9 @@ class TitheSummaryWidget extends Widget implements HasActions, HasSchemas
     public static function canView(): bool
     {
         $user = auth()->user();
-        $settings = $user ? ContributionSettings::for(ActiveFinancialAccount::context()->account) : [];
+        $settings = $user ? ContributionSettings::effectiveFor(ActiveFinancialAccount::context()->account) : [];
 
-        return ($settings['enabled'] ?? false) && ($settings['tithes'] || $settings['offerings'] || $settings['firstfruits']);
+        return $user && ($settings['tithes'] || $settings['offerings']);
     }
 
     public function openCalculationAction(): Action
@@ -94,7 +94,7 @@ class TitheSummaryWidget extends Widget implements HasActions, HasSchemas
     private function closingAction(string $name, string $label, array|\Closure $fields, \Closure $operation): Action
     {
         $action = Action::make($name)->label($label)->link()
-            ->authorize(fn (): bool => self::canView() && ContributionSettings::for(ActiveFinancialAccount::context()->account)['tithes'])
+            ->authorize(fn (): bool => self::canView() && ContributionSettings::effectiveFor(ActiveFinancialAccount::context()->account)['tithes'])
             ->schema(fn (array $arguments): array => [
                 Hidden::make('request_id')->default(fn () => (string) Str::uuid()),
                 ...(is_array($fields) ? $fields : $fields($arguments)),
@@ -126,7 +126,7 @@ class TitheSummaryWidget extends Widget implements HasActions, HasSchemas
         $summary = app(ContributionMetrics::class)->forMonth(ActiveFinancialAccount::context(), $this->dashboardPeriod());
 
         return [
-            'settings' => ContributionSettings::for(ActiveFinancialAccount::context()->account),
+            'settings' => ContributionSettings::effectiveFor(ActiveFinancialAccount::context()->account),
             'calculations' => $summary['calculations'],
             'summary' => $summary,
         ];

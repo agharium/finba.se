@@ -238,7 +238,7 @@ it('starts contributions disabled and persists the optional modalities in the ex
         ->assertSet('mountedActions.0.data.contributions.enabled', false);
 
     submitOnboardingWizard($component, $user, [
-        'contributions' => ['enabled' => true, 'tithes' => false, 'offerings' => true, 'offering_goal' => true, 'firstfruits' => false],
+        'contributions' => ['enabled' => true, 'tithes' => false, 'offerings' => true, 'offering_goal' => true, 'firstfruits' => true],
     ])->assertRedirect(Dashboard::getUrl());
 
     expect($user->personalFinancialAccount()->settings['contributions'])->toMatchArray([

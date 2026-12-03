@@ -163,18 +163,31 @@ it('saves contribution categories and preserves their classification when turnin
         ->toBe([$category->id => 'OFFERING']);
 });
 
-it('shows the offering goal only with the module and offerings enabled', function () {
+it('shows each contribution setting under its enabled parent', function () {
     $user = profileNavigationUser();
     $this->actingAs($user);
-    Livewire::test(Profile::class)
+    $profile = Livewire::test(Profile::class)
         ->assertDontSee('Acompanhar ofertas')
         ->assertDontSee('Gênesis')
         ->set('data.contributions.enabled', true)
         ->assertSee('Acompanhar ofertas')
+        ->assertDontSee('Acompanhar primícias')
         ->assertDontSee('Gênesis')
+        ->set('data.contributions.tithes', true)
         ->set('data.contributions.offerings', true)
-        ->assertSee('Exibir meta voluntária de ofertas de 10%')
-        ->assertSee('Gênesis');
+        ->assertSee('finba-contribution-modality')
+        ->assertSee('finba-contribution-detail');
+
+    expect(strip_tags($profile->html()))->toMatch(
+        '/Acompanhar contribuições religiosas.*Acompanhar dízimos.*Acompanhar primícias.*Equivalente a um dia de rendimento, calculado sobre a base mensal do dízimo\..*Acompanhar ofertas.*Exibir meta voluntária de ofertas de 10%.*Gênesis/s'
+    );
+
+    $profile->set('data.contributions.offerings', false)
+        ->assertDontSee('Exibir meta voluntária de ofertas de 10%')
+        ->assertDontSee('Gênesis')
+        ->assertSee('Acompanhar primícias')
+        ->set('data.contributions.tithes', false)
+        ->assertDontSee('Acompanhar primícias');
 });
 
 it('saves multiple expense categories for each contribution modality and rejects conflicting or income categories', function () {

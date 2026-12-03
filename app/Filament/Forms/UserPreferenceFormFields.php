@@ -107,14 +107,19 @@ class UserPreferenceFormFields
             ->disabled(fn (): bool => ! ActiveFinancialAccount::canAdminister())
             ->schema([
                 Toggle::make('enabled')->label('Acompanhar contribuições religiosas')->default(false)->live(),
-                Toggle::make('tithes')->label('Acompanhar dízimos')
-                    ->visible(fn (Get $get): bool => (bool) $get('enabled')),
-                Toggle::make('offerings')->label('Acompanhar ofertas')->live()
+                Toggle::make('tithes')->label('Acompanhar dízimos')->live()
+                    ->extraFieldWrapperAttributes(['class' => 'finba-contribution-modality'])
                     ->visible(fn (Get $get): bool => (bool) $get('enabled')),
                 Toggle::make('firstfruits')->label('Acompanhar primícias')
+                    ->visible(fn (Get $get): bool => $get('enabled') && $get('tithes'))
+                    ->extraFieldWrapperAttributes(['class' => 'finba-contribution-detail'])
+                    ->helperText('Equivalente a um dia de rendimento, calculado sobre a base mensal do dízimo.'),
+                Toggle::make('offerings')->label('Acompanhar ofertas')->live()
+                    ->extraFieldWrapperAttributes(['class' => 'finba-contribution-modality'])
                     ->visible(fn (Get $get): bool => (bool) $get('enabled')),
                 Toggle::make('offering_goal')->label('Exibir meta voluntária de ofertas de 10%')
                     ->visible(fn (Get $get): bool => $get('enabled') && $get('offerings'))
+                    ->extraFieldWrapperAttributes(['class' => 'finba-contribution-detail'])
                     ->helperText(new HtmlString(
                         'Algumas pessoas adotam voluntariamente 10% para dízimos e outros 10% para ofertas, inspiradas na referência ao quinto em <a href="https://www.bibliaonline.com.br/acf/gn/47/23-26" target="_blank" rel="noopener noreferrer">Gênesis 47:23–26</a>. Trata-se de uma escolha pessoal, sem obrigação estabelecida pela passagem.'
                     )),

@@ -101,6 +101,29 @@ it('uses historical tithe due for firstfruits and treats the offering target as 
 
     ContributionSettings::save(FinancialAccountContext::forPersonalAccount($user), ['offering_goal' => false]);
     expect($metrics->forMonth(FinancialAccountContext::forPersonalAccount($user), $month)['offering_goal'])->toBeNull();
+
+    $context = FinancialAccountContext::forPersonalAccount($user);
+    ContributionSettings::save($context, ['offering_goal' => true]);
+    ContributionSettings::save($context, ['offerings' => false]);
+
+    $summary = $metrics->forMonth($context, $month);
+    expect($summary['offering_goal'])->toBeNull()
+        ->and($summary['offering_progress'])->toBeNull();
+
+    ContributionSettings::save($context, ['tithes' => false, 'firstfruits' => false]);
+    $summary = $metrics->forMonth($context, $month);
+    expect($summary['firstfruits'])->toBeNull()
+        ->and($summary['delivered'])->toBe(['TITHE' => '500.00', 'OFFERING' => '300.00', 'FIRSTFRUITS' => '100.00'])
+        ->and(ContributionSettings::tracksBase($context->account->fresh()))->toBeFalse();
+
+    ContributionSettings::save($context, ['tithes' => true, 'offerings' => true]);
+    expect($metrics->forMonth($context, $month)['firstfruits'])->toBe('263.01');
+
+    ContributionSettings::save($context, ['enabled' => false]);
+    $summary = $metrics->forMonth($context, $month);
+    expect($summary['firstfruits'])->toBeNull()
+        ->and($summary['offering_goal'])->toBeNull()
+        ->and($summary['delivered']['FIRSTFRUITS'])->toBe('100.00');
 });
 
 it('freezes independent category defaults and distinguishes legacy null from an explicit override', function () {

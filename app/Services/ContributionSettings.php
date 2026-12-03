@@ -29,10 +29,20 @@ class ContributionSettings
 
     public static function tracksBase(FinancialAccount $owner): bool
     {
-        $settings = self::for($owner);
+        $settings = self::effectiveFor($owner);
 
-        return $settings['enabled'] && ($settings['tithes'] || $settings['firstfruits']
-            || ($settings['offerings'] && $settings['offering_goal']));
+        return $settings['tithes'] || $settings['offering_goal'];
+    }
+
+    public static function effectiveFor(FinancialAccount $owner): array
+    {
+        $settings = self::for($owner);
+        $settings['tithes'] = $settings['enabled'] && $settings['tithes'];
+        $settings['offerings'] = $settings['enabled'] && $settings['offerings'];
+        $settings['firstfruits'] = $settings['tithes'] && $settings['firstfruits'];
+        $settings['offering_goal'] = $settings['offerings'] && $settings['offering_goal'];
+
+        return $settings;
     }
 
     public static function merge(FinancialAccount $owner, array $input): array
@@ -41,7 +51,11 @@ class ContributionSettings
         $keys = ['enabled'];
 
         if ($input['enabled'] ?? $settings['enabled']) {
-            array_push($keys, 'tithes', 'offerings', 'firstfruits');
+            array_push($keys, 'tithes', 'offerings');
+
+            if ($input['tithes'] ?? $settings['tithes']) {
+                $keys[] = 'firstfruits';
+            }
 
             if ($input['offerings'] ?? $settings['offerings']) {
                 $keys[] = 'offering_goal';

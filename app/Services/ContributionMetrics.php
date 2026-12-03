@@ -72,8 +72,8 @@ class ContributionMetrics
             $openBalance = bcadd($openBalance, $calculation->remaining(), 2);
         }
         $due = $this->titheBase->due($base);
-        $settings = ContributionSettings::for($context->account->fresh());
-        $goal = $settings['offerings'] && $settings['offering_goal'] ? $due : null;
+        $settings = ContributionSettings::effectiveFor($context->account->fresh());
+        $goal = $settings['offering_goal'] ? $due : null;
 
         return [
             'income' => $income, 'deductions' => $expenses, 'base' => $base, 'pending_base' => $pendingBase,
@@ -85,7 +85,7 @@ class ContributionMetrics
             'offering_goal' => $goal,
             'offering_progress' => $goal !== null && bccomp($goal, '0', 2) > 0
                 ? bcround(bcdiv(bcmul($delivered['OFFERING'], '100', 2), $goal, 3), 2) : null,
-            'firstfruits' => $this->firstfruits->calculate($this->titheBase->exactDue($base), $month),
+            'firstfruits' => $settings['firstfruits'] ? $this->firstfruits->calculate($this->titheBase->exactDue($base), $month) : null,
         ];
     }
 }

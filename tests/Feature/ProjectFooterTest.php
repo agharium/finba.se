@@ -28,7 +28,7 @@ it('renders footer authorship markup', function () {
         ->toContain('Desenvolvido por')
         ->toContain('José Paulo Oliveira Filho')
         ->toContain('Beta')
-        ->toContain('v0.1.0-beta')
+        ->toContain('v0.2.0-beta')
         ->toContain('AGPL v3')
         ->not->toContain('https://agharium.dev');
 });
@@ -54,6 +54,6 @@ it('includes footer authorship on authenticated panel pages', function () {
         ->assertSee('Desenvolvido por', false)
         ->assertSee('AGPL v3', false)
         ->assertSee('Beta', false)
-        ->assertSee('v0.1.0-beta', false)
+        ->assertSee('v0.2.0-beta', false)
         ->assertSee('José Paulo Oliveira Filho', false);
 });

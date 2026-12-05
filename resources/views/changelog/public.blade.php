@@ -65,8 +65,7 @@
                 Changelog
             </h1>
             <p class="max-w-2xl text-base leading-relaxed text-zinc-600 dark:text-zinc-300">
-                Registro público da evolução do produto e da plataforma — do aplicativo Laravel à arquitetura multi-serviço —
-                em ordem cronológica (mais recente primeiro).
+                {{ $metaDescription }}
             </p>
         </header>
 

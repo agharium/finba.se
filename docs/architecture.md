@@ -4,7 +4,7 @@ Finba.se is a personal finance application built with Laravel and Filament. It i
 
 | Item | Value |
 | --- | --- |
-| Current version | `0.1.0-beta` |
+| Repository release | [VERSION](../VERSION) |
 | Stage | Beta |
 | Production host | `https://app.finba.se` |
 | Primary locales | `pt-BR`, `en` |
@@ -13,12 +13,12 @@ Finba.se is a personal finance application built with Laravel and Filament. It i
 
 - PHP 8.4, Laravel 13, Filament 5
 - PostgreSQL (Supabase)
-- Google Cloud Run (`southamerica-east1`) with FrankenPHP
+- Docker and FrankenPHP, with a Coolify deployment configuration
 - Cloudflare DNS / proxy in front of the public host
 - Resend for email
 - Private file storage via Laravel disk `finba` (S3-compatible Supabase Storage) in production; `local` in development
 
-The Cloud Run deployment documented in this repository uses ephemeral containers and database-backed sessions and cache. The Coolify release target uses private Redis for sessions, cache and locks. Queue dispatch remains synchronous until the Redis worker passes production validation. Migrations run through the Cloud Run Job `finba-migrate`, never on web instance boot. Application logs go to stderr. Health check: `GET /up`.
+The Coolify deployment configuration uses private Redis for sessions, cache and locks. Queue dispatch remains synchronous until the Redis worker passes production validation. Migrations run separately from web startup. The deployment guide also retains the legacy Cloud Run procedure. Application logs go to stderr. Health check: `GET /up`.
 
 Related operational docs: [deployment.md](deployment.md), [storage.md](storage.md), [pwa.md](pwa.md), [geo.md](geo.md).
 

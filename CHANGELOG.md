@@ -4,6 +4,8 @@ As mudanças seguem as categorias do [Keep a Changelog](https://keepachangelog.c
 
 ## [Unreleased]
 
+## [0.2.0-beta] - 2026-12-05
+
 ### Added
 
 - Infraestrutura Redis self-hosted para sessões, cache, locks e filas, com bancos lógicos dedicados e configuração de worker.

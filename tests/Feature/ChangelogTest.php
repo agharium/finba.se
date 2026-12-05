@@ -29,13 +29,14 @@ it('allows authenticated users to read the full changelog on the canonical page'
         ->assertOk()
         ->assertSee('Changelog', false)
         ->assertSee('Finba.se')
+        ->assertSee('v0.2.0-beta')
         ->assertSee('v0.1.0-beta')
-        ->assertSee('Lançamento da primeira versão beta')
-        ->assertSee('Fundação do projeto Finba.se')
-        ->assertSee('Onboarding, localização e changelog alfa')
-        ->assertSee('Parcelamentos, PWA e moeda por país')
-        ->assertSee('Marco arquitetural: extração da plataforma geográfica')
-        ->assertSee('A validação pós-migração confirmou');
+        ->assertSee('Primeira versão beta')
+        ->assertSee('Fundação do Finba.se')
+        ->assertSee('Configuração inicial personalizada')
+        ->assertSee('Parcelamentos e experiência mobile')
+        ->assertSee('Plataforma geográfica independente')
+        ->assertSee('Ao entrar novamente, a última conta é restaurada somente se você ainda tiver acesso.');
 });
 
 it('keeps filament changelog navigation pointing at the public route', function () {
@@ -88,8 +89,9 @@ it('describes the current phase as beta', function () {
         ->get(route('changelog'))
         ->assertOk()
         ->assertSee('Beta')
+        ->assertSee('v0.2.0-beta')
         ->assertSee('v0.1.0-beta')
-        ->assertSee('Lançamento da primeira versão beta');
+        ->assertSee('Primeira versão beta');
 });
 
 it('links the release banner to changelog and feedback', function () {
@@ -119,7 +121,7 @@ it('keeps changelog accessible regardless of banner dismissal state', function (
     $this->actingAs(changelogUser())
         ->get(route('changelog'))
         ->assertOk()
-        ->assertSee('Fundação do projeto Finba.se');
+        ->assertSee('Fundação do Finba.se');
 });
 
 it('uses card and timeline markup instead of tables', function () {
@@ -155,20 +157,33 @@ it('allows anonymous visitors to read the public changelog', function () {
 
     $latest = app(ChangelogService::class)->latestPublicEntry();
 
+    expect($latest['date'])->toBe('2026-12-05')
+        ->and($latest['version'])->toBe('0.2.0-beta')
+        ->and($latest['featured'])->toBeTrue();
+
     $this->get(route('changelog'))
         ->assertOk()
         ->assertSee('Changelog', false)
-        ->assertSee('Marco arquitetural: extração da plataforma geográfica')
-        ->assertSee('Este é o ponto em que o Finba.se evoluiu')
+        ->assertSee('Acompanhe as novidades, melhorias e principais marcos da evolução do Finba.se.')
+        ->assertSeeInOrder([
+            'Uma nova fase do Finba.se',
+            'Plataforma geográfica independente',
+            'Primeira versão beta',
+            'Parcelamentos e experiência mobile',
+            'Configuração inicial personalizada',
+            'Expansão da gestão financeira',
+            'Fundação do Finba.se',
+        ])
+        ->assertSee('A integração com a API Geo independente')
         ->assertSee('data-featured="true"', false)
         ->assertSee('finba-changelog-day--featured', false)
         ->assertSee($latest['date'])
-        ->assertDontSee('A validação pós-migração confirmou');
+        ->assertDontSee('Ao entrar novamente, a última conta é restaurada somente se você ainda tiver acesso.');
 });
 
 it('hides authenticated-only items from the public feed', function () {
     $service = app(ChangelogService::class);
-    $needle = 'A validação pós-migração confirmou';
+    $needle = 'Ao entrar novamente, a última conta é restaurada somente se você ainda tiver acesso.';
 
     $publicTexts = $service->publicEntries()
         ->flatMap(fn (array $entry) => collect($entry['groups'])->flatMap(fn (array $group) => $group['items']))
@@ -194,7 +209,7 @@ it('shares the same changelog source for guests and authenticated visitors', fun
 it('marks the geo extraction day as featured', function () {
     $entry = app(ChangelogService::class)
         ->publicEntries()
-        ->firstWhere('date', '2026-07-19');
+        ->firstWhere('date', '2026-12-01');
 
     expect($entry)->not->toBeNull()
         ->and($entry['featured'])->toBeTrue()

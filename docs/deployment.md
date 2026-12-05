@@ -119,7 +119,7 @@ LOG_LEVEL=info
 # Leave ASSET_URL unset unless assets are served from another intentional origin.
 # Relative panel logos (/images/logo/*) follow the browser host.
 
-APP_VERSION=0.1.0-beta
+# APP_VERSION defaults to the repository VERSION file.
 APP_BUILD=
 GIT_SHA=
 
@@ -476,6 +476,8 @@ DB_PASSWORD=<segredo>
 DB_SCHEMA=public
 DB_SSLMODE=require
 ```
+
+A versão padrão vem de [VERSION](../VERSION) e aparece na página Sobre, no rodapé e no cabeçalho do changelog. Remova uma variável `APP_VERSION` antiga no Coolify ao publicar a beta para que ela não sobrescreva a versão da imagem. Use `APP_VERSION` somente quando precisar de uma sobrescrita explícita. As entradas históricas do changelog preservam a versão registrada em cada lançamento.
 
 ### Cutover e recuperação
 

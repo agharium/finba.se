@@ -16,7 +16,7 @@ Environment:
   REGION       (optional, default: southamerica-east1)
   SERVICE      (optional, default: finba)
   REPOSITORY   (optional, default: finba)
-  APP_VERSION  (optional, default: 0.1.0-beta)
+  APP_VERSION  (optional, default: repository VERSION)
   IMAGE_TAG    (optional, default: short git sha)
 
 Cloud Build uses the repository root and its Dockerfile.
@@ -54,7 +54,7 @@ PROJECT_ID="${PROJECT_ID:-}"
 REGION="${REGION:-southamerica-east1}"
 SERVICE="${SERVICE:-finba}"
 REPOSITORY="${REPOSITORY:-finba}"
-APP_VERSION="${APP_VERSION:-0.1.0-beta}"
+APP_VERSION="${APP_VERSION:-$(cat "$(dirname "${BASH_SOURCE[0]}")/../VERSION")}"
 
 if [[ -z "$PROJECT_ID" ]]; then
   echo "PROJECT_ID is required." >&2

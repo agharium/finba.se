@@ -37,7 +37,7 @@ it('allows authenticated users to access about page', function () {
         ->assertSee('https://github.com/agharium/finba.se')
         ->assertDontSee('Portfólio')
         ->assertSee('Beta')
-        ->assertSee('v0.1.0-beta')
+        ->assertSee('v0.2.0-beta')
         ->assertSee('O Finba.se encontra-se em fase beta.')
         ->assertSee('Changelog')
         ->assertSee('Roadmap');

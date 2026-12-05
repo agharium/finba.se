@@ -2,7 +2,7 @@
 
 return [
 
-    'app_version' => env('APP_VERSION', '0.1.0-beta'),
+    'app_version' => env('APP_VERSION', trim(file_get_contents(dirname(__DIR__).'/VERSION'))),
 
     'stage' => env('APP_STAGE', 'Beta'),
 

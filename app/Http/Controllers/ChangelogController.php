@@ -23,7 +23,7 @@ class ChangelogController extends Controller
             'displayVersion' => ApplicationBuild::displayVersion(),
             'canonicalUrl' => url('/changelog'),
             'pageTitle' => 'Changelog — Finba.se',
-            'metaDescription' => 'Histórico público das evoluções do produto e da plataforma Finba.se, em ordem cronológica.',
+            'metaDescription' => 'Acompanhe as novidades, melhorias e principais marcos da evolução do Finba.se.',
         ]);
     }
 }

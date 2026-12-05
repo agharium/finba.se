@@ -6,7 +6,7 @@ A flexible personal finance platform for people who outgrew rigid finance apps.
 
 ## Status
 
-**Beta** — version `0.1.0-beta` is live at [app.finba.se](https://app.finba.se).
+**Beta** · See [VERSION](VERSION) for the repository release and the [public changelog](https://app.finba.se/changelog) for the version running on the public site.
 
 Current development focuses on stability, UX refinement, performance, and community feedback.
 
@@ -21,7 +21,8 @@ The first version of this idea was built in Xamarin in 2019 and used for years b
 - PHP 8.4, Laravel 13, Filament 5
 - PostgreSQL (Supabase)
 - Private file storage: local disk in development; S3-compatible Supabase Storage in production
-- Production hosting: Google Cloud Run + FrankenPHP, Resend email, Cloudflare DNS
+- Runtime: Docker and FrankenPHP; deployment configuration for Coolify with private Redis
+- Resend email and Cloudflare DNS
 - Web-first installable PWA (native packaging remains a future option)
 
 ## Local setup

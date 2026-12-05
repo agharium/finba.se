@@ -89,7 +89,7 @@ it('stores BR internally when onboarding locale is pt_BR', function () {
     submitOnboardingWizard(
         Livewire::test(Dashboard::class),
         $user,
-    )->assertRedirect(Dashboard::getUrl());
+    )->assertRedirect(url('/'));
 
     expect(app(LocationDefaultsService::class)->internalCountryCode($user->fresh()))->toBe('BR');
 });

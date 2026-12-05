@@ -6,6 +6,7 @@ use App\Filament\Pages\FinancialAccounts as AccountPage;
 use App\Filament\Pages\Profile;
 use App\Filament\Resources\Categories\CategoryResource;
 use App\Filament\Resources\Categories\Pages\ManageCategories;
+use App\Filament\Resources\Loans\LoanResource;
 use App\Filament\Resources\People\Pages\ManagePeople;
 use App\Filament\Resources\People\PersonResource;
 use App\Filament\Resources\Transactions\Pages\ManageTransactions;
@@ -24,6 +25,8 @@ use App\Support\MoneyFormatter;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\User as GoogleUser;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -41,7 +44,7 @@ it('switches accounts on clean URLs and rejects stale and revoked Livewire snaps
     $invites = app(FinancialAccountInvitations::class);
     $token = $invites->issue($owner, $shared, $member->email);
     $transactions = TransactionResource::getUrl();
-    expect(parse_url($transactions, PHP_URL_PATH))->toBe('/transactions');
+    expect($transactions)->toBe(url('/transactions'));
     $this->actingAs($member)->post(route('financial-account.select'), ['account' => $shared->id])->assertNotFound();
     $this->post(route('financial-account-invitations.accept', $token))->assertRedirect(AccountPage::getUrl());
 
@@ -64,7 +67,7 @@ it('switches accounts on clean URLs and rejects stale and revoked Livewire snaps
         'account' => $member->personalFinancialAccount()->id, 'page' => TransactionResource::getRouteBaseName().'.index',
     ])->assertStatus(303)->assertRedirect($transactions);
     $this->get($transactions)->assertOk()->assertDontSee('Registro compartilhado');
-    $this->post(route('financial-account.select'), ['account' => $shared->id])->assertStatus(303);
+    $this->post(route('financial-account.select'), ['account' => $shared->id])->assertStatus(303)->assertHeader('Location', url('/'));
     $this->get('/contas/invalida')->assertNotFound();
     Filament::setTenant($shared);
     Livewire::test(ManageTransactions::class)->mountAction(TestAction::make('edit')->table($entry))
@@ -187,8 +190,8 @@ it('rejects a category from another accessible tenant in a transaction form', fu
 it('selects the personal account on login and restores a remembered authorized account', function () {
     $user = User::factory()->create(['email_verified_at' => now(), 'onboarding_completed_at' => now()]);
     $shared = app(FinancialAccounts::class)->create($user, 'Outra conta');
-    $personalUrl = Dashboard::getUrl();
-    $sharedUrl = Dashboard::getUrl();
+    $personalUrl = url('/');
+    $sharedUrl = url('/');
 
     Livewire::test(Login::class)->fillForm(['login' => $user->email, 'password' => 'password'])
         ->call('authenticate')->assertRedirect($personalUrl);
@@ -202,4 +205,33 @@ it('selects the personal account on login and restores a remembered authorized a
     Livewire::test(Login::class)->fillForm(['login' => $user->email, 'password' => 'password'])
         ->call('authenticate')->assertRedirect($sharedUrl);
     $this->get($sharedUrl)->assertOk()->assertSessionHas('active_financial_account.'.$user->id.'.account', $shared->id);
+});
+
+it('generates clean panel URLs with a tenant set and rejects tenant query parameters', function () {
+    $user = User::factory()->create(['email_verified_at' => now(), 'onboarding_completed_at' => now()]);
+    $account = app(FinancialAccounts::class)->create($user, 'Outra conta');
+    $this->actingAs($user)->get('/')->assertOk();
+
+    expect(Dashboard::getUrl())->toBe(url('/'))
+        ->and(Dashboard::getUrl(['tenant' => $account->id, 'month' => 5], tenant: $account))->toBe(url('/').'?month=5')
+        ->and(CategoryResource::getUrl(tenant: $account))->toBe(url('/categories'))
+        ->and(PersonResource::getUrl(parameters: ['tenant' => $account->id]))->toBe(url('/people'))
+        ->and(LoanResource::getUrl(tenant: $account))->toBe(url('/loans'))
+        ->and(Filament::getUrl())->toBe(url('/'));
+
+    $this->get('/transactions?tenant='.$account->id)->assertBadRequest()
+        ->assertSessionHas('active_financial_account.'.$user->id.'.account', $user->personalFinancialAccount()->id);
+    $this->postJson(app('livewire')->getUpdateUri().'?tenant='.$account->id, [])->assertBadRequest();
+});
+
+it('redirects Google login to a clean URL when the session contains a legacy tenant query', function () {
+    $user = User::factory()->create();
+    $google = (new GoogleUser)->setRaw(['verified_email' => true])->map([
+        'id' => 'google-user', 'email' => $user->email,
+    ]);
+    Socialite::shouldReceive('driver->user')->once()->andReturn($google);
+
+    $this->withSession(['url.intended' => url('/transactions').'?tenant='.$user->personalFinancialAccount()->id])
+        ->get('/auth/google/callback')->assertRedirect('/')->assertHeader('Location', url('/'));
+    $this->assertAuthenticatedAs($user);
 });

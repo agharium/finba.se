@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Filament\Forms\UserPreferenceFormFields;
 use App\Filament\Support\ActiveFinancialAccount;
+use App\Filament\Support\GeneratesSessionPageUrls;
 use App\Filament\Widgets\MonthlyKpiWidget;
 use App\Filament\Widgets\RecentTransactionsWidget;
 use App\Filament\Widgets\TitheSummaryWidget;
@@ -25,6 +26,7 @@ use Illuminate\Contracts\Support\Htmlable;
 
 class Dashboard extends BaseDashboard
 {
+    use GeneratesSessionPageUrls;
     use HasFiltersForm;
 
     protected static ?string $title = 'Início';

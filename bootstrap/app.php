@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\RejectTenantQuery;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -12,6 +13,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->web(append: [RejectTenantQuery::class]);
+
         // Trust Cloudflare Worker → Cloud Run (and any LB) so URL helpers see the public host.
         $middleware->trustProxies(
             at: '*',

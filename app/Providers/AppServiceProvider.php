@@ -10,6 +10,7 @@ use App\Models\FinancialAccount;
 use App\Models\User;
 use App\Services\FinancialWriteAudit;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Toggle;
 use Filament\Support\Facades\FilamentView;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\View\View;
@@ -144,6 +145,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Toggle::configureUsing(fn (Toggle $toggle): Toggle => $toggle->onColor('success')->offColor('gray'));
 
         \Livewire\on('dehydrate', function ($component, $context): void {
             if ($selection = request()->attributes->get(ResolveFinancialAccount::SELECTION)) {

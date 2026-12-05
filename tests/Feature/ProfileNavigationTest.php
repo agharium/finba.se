@@ -175,8 +175,17 @@ it('shows each contribution setting under its enabled parent', function () {
         ->assertDontSee('Gênesis')
         ->set('data.contributions.tithes', true)
         ->set('data.contributions.offerings', true)
-        ->assertSee('finba-contribution-modality')
-        ->assertSee('finba-contribution-detail');
+        ->assertSee('fi-toggle-on fi-color fi-color-success')
+        ->assertSee('fi-toggle-off');
+
+    $dom = new DOMDocument;
+    $dom->loadHTML($profile->html(), LIBXML_NOERROR | LIBXML_NOWARNING);
+    $xpath = new DOMXPath($dom);
+
+    foreach (['enabled' => 0, 'tithes' => 1, 'firstfruits' => 2, 'offerings' => 1, 'offering_goal' => 2] as $field => $depth) {
+        expect($xpath->evaluate("count(//button[@id='form.contributions.{$field}']/ancestor::*[contains(@class, 'finba-nested-toggle-group')])"))
+            ->toBe((float) $depth);
+    }
 
     expect(strip_tags($profile->html()))->toMatch(
         '/Acompanhar contribuições religiosas.*Acompanhar dízimos.*Acompanhar primícias.*Equivalente a um dia de rendimento, calculado sobre a base mensal do dízimo\..*Acompanhar ofertas.*Exibir meta voluntária de ofertas de 10%.*Gênesis/s'

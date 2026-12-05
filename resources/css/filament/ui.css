@@ -72,10 +72,12 @@ MOBILE CREATE FAB (all resources)
     }
 }
 
-.finba-contribution-modality {
-    padding-inline-start: 1.5rem;
+.finba-nested-toggle-group {
+    margin-inline-start: clamp(0.375rem, 2vw, 0.75rem);
+    padding-inline-start: clamp(0.5rem, 2.5vw, 1rem);
+    border-inline-start: 2px solid rgb(229 231 235);
 }
 
-.finba-contribution-detail {
-    padding-inline-start: 3rem;
+.dark .finba-nested-toggle-group {
+    border-inline-start-color: rgb(55 65 81);
 }

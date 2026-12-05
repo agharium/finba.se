@@ -72,7 +72,7 @@ class Dashboard extends BaseDashboard
 
                 Step::make('Recursos')
                     ->description('Ative apenas o que fizer sentido para você.')
-                    ->schema(UserPreferenceFormFields::featureToggles('finba-onboarding-advanced-nested'))
+                    ->schema(UserPreferenceFormFields::featureToggles())
                     ->columns(1),
 
                 Step::make('Resumo')

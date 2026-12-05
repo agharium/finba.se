@@ -59,11 +59,11 @@ class UserPreferenceFormFields
     /**
      * @return array<int, Component|\Filament\Schemas\Components\Component>
      */
-    public static function featureToggles(string $nestedGroupClass = 'finba-profile-advanced-nested'): array
+    public static function featureToggles(): array
     {
         return [
             self::advancedToggle(),
-            self::nestedAccountsReceivableGroup($nestedGroupClass),
+            self::nestedAccountsReceivableGroup(),
             self::contributionSettings(),
         ];
     }
@@ -81,9 +81,9 @@ class UserPreferenceFormFields
             });
     }
 
-    public static function nestedAccountsReceivableGroup(string $groupClass = 'finba-profile-advanced-nested'): Group
+    private static function nestedAccountsReceivableGroup(): Group
     {
-        return Group::make([
+        return self::nestedToggleGroup([
             Section::make('Recursos avançados adicionais')
                 ->schema([
                     Toggle::make('accounts_receivable')
@@ -93,10 +93,7 @@ class UserPreferenceFormFields
                 ])
                 ->compact(),
         ])
-            ->visible(fn (Get $get): bool => (bool) $get('advanced') || ActiveFinancialAccount::context()->account->personal_user_id === null || ActiveFinancialAccount::hasMultipleParticipants())
-            ->extraAttributes([
-                'class' => $groupClass,
-            ]);
+            ->visible(fn (Get $get): bool => (bool) $get('advanced') || ActiveFinancialAccount::context()->account->personal_user_id === null || ActiveFinancialAccount::hasMultipleParticipants());
     }
 
     public static function contributionSettings(): Section
@@ -107,22 +104,25 @@ class UserPreferenceFormFields
             ->disabled(fn (): bool => ! ActiveFinancialAccount::canAdminister())
             ->schema([
                 Toggle::make('enabled')->label('Acompanhar contribuições religiosas')->default(false)->live(),
-                Toggle::make('tithes')->label('Acompanhar dízimos')->live()
-                    ->extraFieldWrapperAttributes(['class' => 'finba-contribution-modality'])
-                    ->visible(fn (Get $get): bool => (bool) $get('enabled')),
-                Toggle::make('firstfruits')->label('Acompanhar primícias')
-                    ->visible(fn (Get $get): bool => $get('enabled') && $get('tithes'))
-                    ->extraFieldWrapperAttributes(['class' => 'finba-contribution-detail'])
-                    ->helperText('Equivalente a um dia de rendimento, calculado sobre a base mensal do dízimo.'),
-                Toggle::make('offerings')->label('Acompanhar ofertas')->live()
-                    ->extraFieldWrapperAttributes(['class' => 'finba-contribution-modality'])
-                    ->visible(fn (Get $get): bool => (bool) $get('enabled')),
-                Toggle::make('offering_goal')->label('Exibir meta voluntária de ofertas de 10%')
-                    ->visible(fn (Get $get): bool => $get('enabled') && $get('offerings'))
-                    ->extraFieldWrapperAttributes(['class' => 'finba-contribution-detail'])
-                    ->helperText(new HtmlString(
-                        'Algumas pessoas adotam voluntariamente 10% para dízimos e outros 10% para ofertas, inspiradas na referência ao quinto em <a href="https://www.bibliaonline.com.br/acf/gn/47/23-26" target="_blank" rel="noopener noreferrer">Gênesis 47:23–26</a>. Trata-se de uma escolha pessoal, sem obrigação estabelecida pela passagem.'
-                    )),
+                self::nestedToggleGroup([
+                    Toggle::make('tithes')->label('Acompanhar dízimos')->live(),
+                    self::nestedToggleGroup([
+                        Toggle::make('firstfruits')->label('Acompanhar primícias')
+                            ->helperText('Equivalente a um dia de rendimento, calculado sobre a base mensal do dízimo.'),
+                    ])->visible(fn (Get $get): bool => (bool) $get('tithes')),
+                    Toggle::make('offerings')->label('Acompanhar ofertas')->live(),
+                    self::nestedToggleGroup([
+                        Toggle::make('offering_goal')->label('Exibir meta voluntária de ofertas de 10%')
+                            ->helperText(new HtmlString(
+                                'Algumas pessoas adotam voluntariamente 10% para dízimos e outros 10% para ofertas, inspiradas na referência ao quinto em <a href="https://www.bibliaonline.com.br/acf/gn/47/23-26" target="_blank" rel="noopener noreferrer">Gênesis 47:23–26</a>. Trata-se de uma escolha pessoal, sem obrigação estabelecida pela passagem.'
+                            )),
+                    ])->visible(fn (Get $get): bool => (bool) $get('offerings')),
+                ])->visible(fn (Get $get): bool => (bool) $get('enabled')),
             ]);
+    }
+
+    private static function nestedToggleGroup(array $schema): Group
+    {
+        return Group::make($schema)->extraAttributes(['class' => 'finba-nested-toggle-group']);
     }
 }

@@ -29,7 +29,7 @@ it('allows authenticated users to read the full changelog on the canonical page'
         ->assertOk()
         ->assertSee('Changelog', false)
         ->assertSee('Finba.se')
-        ->assertSee('v0.2.0-beta')
+        ->assertSee('Finba.se · v0.2.0-beta · Beta')
         ->assertSee('v0.1.0-beta')
         ->assertSee('Primeira versão beta')
         ->assertSee('Fundação do Finba.se')
@@ -89,7 +89,7 @@ it('describes the current phase as beta', function () {
         ->get(route('changelog'))
         ->assertOk()
         ->assertSee('Beta')
-        ->assertSee('v0.2.0-beta')
+        ->assertSee('Finba.se · v0.2.0-beta · Beta')
         ->assertSee('v0.1.0-beta')
         ->assertSee('Primeira versão beta');
 });
@@ -164,6 +164,8 @@ it('allows anonymous visitors to read the public changelog', function () {
     $this->get(route('changelog'))
         ->assertOk()
         ->assertSee('Changelog', false)
+        ->assertSee('Finba.se · v0.2.0-beta · Beta')
+        ->assertSee('v0.1.0-beta')
         ->assertSee('Acompanhe as novidades, melhorias e principais marcos da evolução do Finba.se.')
         ->assertSeeInOrder([
             'Uma nova fase do Finba.se',

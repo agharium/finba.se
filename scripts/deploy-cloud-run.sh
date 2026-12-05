@@ -16,7 +16,6 @@ Environment:
   REGION       (optional, default: southamerica-east1)
   SERVICE      (optional, default: finba)
   REPOSITORY   (optional, default: finba)
-  APP_VERSION  (optional, default: repository VERSION)
   IMAGE_TAG    (optional, default: short git sha)
 
 Cloud Build uses the repository root and its Dockerfile.
@@ -54,7 +53,6 @@ PROJECT_ID="${PROJECT_ID:-}"
 REGION="${REGION:-southamerica-east1}"
 SERVICE="${SERVICE:-finba}"
 REPOSITORY="${REPOSITORY:-finba}"
-APP_VERSION="${APP_VERSION:-$(cat "$(dirname "${BASH_SOURCE[0]}")/../VERSION")}"
 
 if [[ -z "$PROJECT_ID" ]]; then
   echo "PROJECT_ID is required." >&2
@@ -78,7 +76,6 @@ echo "Project:   $PROJECT_ID"
 echo "Region:    $REGION"
 echo "Service:   $SERVICE"
 echo "Image:     $IMAGE"
-echo "APP_VERSION=$APP_VERSION"
 echo "APP_BUILD=$APP_BUILD"
 echo "GIT_SHA=$GIT_SHA"
 
@@ -104,7 +101,7 @@ gcloud run deploy "$SERVICE" \
   --max-instances 3 \
   --concurrency 40 \
   --timeout 60 \
-  --update-env-vars "APP_ENV=production,APP_DEBUG=false,APP_URL=https://app.finba.se,LOG_CHANNEL=stderr,LOG_LEVEL=info,FINBA_STORAGE_DISK=finba,QUEUE_CONNECTION=sync,SESSION_DRIVER=database,CACHE_STORE=database,APP_VERSION=${APP_VERSION},APP_BUILD=${APP_BUILD},GIT_SHA=${GIT_SHA}"
+  --update-env-vars "APP_ENV=production,APP_DEBUG=false,APP_URL=https://app.finba.se,LOG_CHANNEL=stderr,LOG_LEVEL=info,FINBA_STORAGE_DISK=finba,QUEUE_CONNECTION=sync,SESSION_DRIVER=database,CACHE_STORE=database,APP_BUILD=${APP_BUILD},GIT_SHA=${GIT_SHA}"
 
 if [[ "$UPDATE_MIGRATE_JOB" -eq 1 ]]; then
   if gcloud run jobs describe finba-migrate --region "$REGION" >/dev/null 2>&1; then

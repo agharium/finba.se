@@ -119,7 +119,6 @@ LOG_LEVEL=info
 # Leave ASSET_URL unset unless assets are served from another intentional origin.
 # Relative panel logos (/images/logo/*) follow the browser host.
 
-# APP_VERSION defaults to the repository VERSION file.
 APP_BUILD=
 GIT_SHA=
 
@@ -155,7 +154,7 @@ GEO_CACHE_CITY_TTL=86400
 
 Inject the key issued for the independent Geo API as `GEO_INTERNAL_API_KEY` from Secret Manager into the Laravel runtime. See [geo.md](geo.md).
 
-`scripts/deploy-cloud-run.sh` updates `APP_BUILD`, `GIT_SHA`, and `APP_VERSION` on each deploy.
+`scripts/deploy-cloud-run.sh` updates `APP_BUILD` and `GIT_SHA` on each deploy.
 
 ## 4. Secret Manager
 
@@ -477,7 +476,7 @@ DB_SCHEMA=public
 DB_SSLMODE=require
 ```
 
-A versão padrão vem de [VERSION](../VERSION) e aparece na página Sobre, no rodapé e no cabeçalho do changelog. Remova uma variável `APP_VERSION` antiga no Coolify ao publicar a beta para que ela não sobrescreva a versão da imagem. Use `APP_VERSION` somente quando precisar de uma sobrescrita explícita. As entradas históricas do changelog preservam a versão registrada em cada lançamento.
+A versão do aplicativo vem de [VERSION](../VERSION) e aparece na página Sobre, no rodapé e no cabeçalho do changelog. `APP_VERSION` deixou de ser lida pelo Laravel e pode ser removida do Coolify. A imagem atualizada precisa conter o arquivo `VERSION` do release e regenerar o cache de configuração ao iniciar. As entradas históricas do changelog preservam a versão registrada em cada lançamento.
 
 ### Cutover e recuperação
 
